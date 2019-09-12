@@ -1,0 +1,26 @@
+# Private engineering & accounting state
+.agent-local/
+
+# Build & environment outputs
+target/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+web/node_modules/
+web/dist/
+dist/
+
+# Downloaded / compiled large datasets and run bundles (exceed repo limits; tracked by checksum manifests)
+data/raw/
+data/cache/
+data/index/
+data/reference/
+data/models/
+evidence/runs/
+release/
+
+# OS & editor junk
+.DS_Store
+*.swp
+*.tmp
