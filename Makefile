@@ -9,7 +9,7 @@ PYTHON := .venv/bin/python
 
 bootstrap:
 	uv venv .venv --python python3
-	uv pip install --python $(PYTHON) -e ./python[dev]
+	uv pip install --python $(PYTHON) -e ".[dev]"
 	cd web && npm install
 
 doctor:
