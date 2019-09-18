@@ -1,9 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/ws-core",
 ]
-# Planned crates added incrementally per phase:
-# crates/ws-core, crates/ws-lexicon, crates/ws-ingest, crates/ws-index, crates/ws-cli
 
 [workspace.package]
 version = "0.1.0"

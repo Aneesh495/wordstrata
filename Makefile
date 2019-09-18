@@ -1,6 +1,7 @@
 .PHONY: bootstrap doctor build test data demo bench stress docs acceptance verify release corpus lexicon index study train atlas clean-cache
 
 SHELL := /bin/zsh
+export CARGO_HTTP_CAINFO ?= $(SSL_CERT_FILE)
 PROFILE ?= demo
 RUN_ID ?= dev-$(shell date +%Y%m%dT%H%M%S)
 EVIDENCE ?= evidence/runs/latest
