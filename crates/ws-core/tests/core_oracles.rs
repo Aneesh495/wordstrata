@@ -1,0 +1,132 @@
+use ws_core::{
+    censoring_upper_bound_ppm, classify_lexical_category, compute_doc_rate_ppm, compute_ppm,
+    ensure_disjoint_corpora, ensure_no_pos_double_count, normalize_ngram, parse_ngram_pos,
+    parse_total_counts_text, sha256_bytes, BinaryEnvelopeHeader, CorpusId, DenominatorRow,
+    LexicalCategory, PosTag, QueryView, ReversibleSurfaceMap, ScriptProfile, WordstrataError,
+    Year, CENSORING_FLOOR_V3,
+};
+
+#[test]
+fn unicode_and_adversarial_normalization_oracle() {
+    // Curly apostrophe + zero-width space + NFD accent + trailing POS tag
+    let raw = "cafe\u{0301}\u{200B}\u{2019}s_NOUN";
+    let rep = normalize_ngram(raw);
+    assert_eq!(rep.pos_tag, Some(PosTag::Noun));
+    assert_eq!(rep.canonical_folded, "café's");
+    assert_eq!(rep.script, ScriptProfile::ExtendedLatin);
+    assert_ne!(rep.raw_id, rep.canonical_id);
+
+    // Medial long-s OCR preservation in raw vs canonical
+    let long_s = normalize_ngram("be\u{017F}t");
+    assert_eq!(long_s.raw_text, "be\u{017F}t");
+    assert_eq!(long_s.canonical_folded, "best");
+
+    // Hyphenated vs spaced multiword form
+    let hyph = normalize_ngram("Well\u{2010}Meaning");
+    assert_eq!(hyph.canonical_folded, "well-meaning");
+    assert_eq!(hyph.canonical_hyphen_space, "well meaning");
+
+    // Standalone structural tags vs attached POS tags vs underscored words
+    assert_eq!(parse_ngram_pos("_START_"), ("_START_".into(), Some(PosTag::Start)));
+    assert_eq!(parse_ngram_pos("foo_bar_VERB"), ("foo_bar".into(), Some(PosTag::Verb)));
+    assert_eq!(parse_ngram_pos("plain_token"), ("plain_token".into(), None));
+}
+
+#[test]
+fn reversible_surface_map_preserves_all_raw_variants() {
+    let mut map = ReversibleSurfaceMap::default();
+    let id1 = map.record("Colour", "colour");
+    let id2 = map.record("COLOUR", "colour");
+    let id3 = map.record("colour", "colour");
+    assert_ne!(id1, id2);
+    assert_ne!(id2, id3);
+    assert_eq!(map.raw_for_id(id1), Some("Colour"));
+    assert_eq!(map.raw_for_id(id2), Some("COLOUR"));
+    assert_eq!(map.variants_for_canonical("colour").len(), 3);
+}
+
+#[test]
+fn pos_double_count_and_corpus_overlap_guards() {
+    let bad_views = [QueryView::StrictSurface, QueryView::PosTagged(PosTag::Noun)];
+    assert!(matches!(
+        ensure_no_pos_double_count(&bad_views),
+        Err(WordstrataError::DoubleCountPosAttempt)
+    ));
+
+    let ok_views = [QueryView::PosTagged(PosTag::Noun), QueryView::PosTagged(PosTag::Verb)];
+    assert!(ensure_no_pos_double_count(&ok_views).is_ok());
+
+    assert!(matches!(
+        ensure_disjoint_corpora(&[CorpusId::Eng2020, CorpusId::EngUs2020]),
+        Err(WordstrataError::OverlappingCorpora(_, _))
+    ));
+    assert!(ensure_disjoint_corpora(&[CorpusId::EngUs2020, CorpusId::EngGb2020]).is_ok());
+    assert!(ensure_disjoint_corpora(&[CorpusId::Eng2020, CorpusId::OpenAlexEn]).is_ok());
+}
+
+#[test]
+fn units_and_denominator_oracle() {
+    let d = DenominatorRow {
+        year: Year::new(1978).unwrap(),
+        match_count: 10_000_000_000,
+        page_count: 50_000_000,
+        volume_count: 200_000,
+    };
+    let ppm = compute_ppm(335, &d).unwrap();
+    assert!((ppm - 0.0335).abs() < 1e-12);
+    let doc_ppm = compute_doc_rate_ppm(91, &d).unwrap();
+    assert!((doc_ppm - 455.0).abs() < 1e-12);
+    let ub = censoring_upper_bound_ppm(CENSORING_FLOOR_V3, &d).unwrap();
+    assert!((ub - 0.004).abs() < 1e-12);
+
+    let zero_d = DenominatorRow {
+        year: Year::new(1471).unwrap(),
+        match_count: 0,
+        page_count: 0,
+        volume_count: 0,
+    };
+    assert!(matches!(
+        compute_ppm(1, &zero_d),
+        Err(WordstrataError::DenominatorMissing { .. })
+    ));
+}
+
+#[test]
+fn lexical_category_distinctions() {
+    assert_eq!(classify_lexical_category("NASA", true), LexicalCategory::Initialism);
+    assert_eq!(classify_lexical_category("Dr.", true), LexicalCategory::Abbreviation);
+    assert_eq!(classify_lexical_category("1984", true), LexicalCategory::Numeric);
+    assert_eq!(classify_lexical_category("London", true), LexicalCategory::ProperName);
+    assert_eq!(classify_lexical_category("well-being", true), LexicalCategory::Compound);
+    assert_eq!(classify_lexical_category("nursery school", true), LexicalCategory::MultiwordExpression);
+    assert_eq!(classify_lexical_category("qzjxkw", false), LexicalCategory::OutOfLexicon);
+}
+
+#[test]
+fn envelope_checksum_detects_corruption() {
+    let payload = b"wordstrata-test-payload";
+    let hdr = BinaryEnvelopeHeader {
+        magic: *b"WSLX0001",
+        version: 1,
+        flags: 0,
+        payload_sha256: sha256_bytes(payload),
+    };
+    let mut encoded = hdr.encode();
+    assert!(BinaryEnvelopeHeader::decode_and_verify(&encoded, b"WSLX0001", 1, "test").is_ok());
+
+    encoded[10] ^= 0xFF;
+    assert!(matches!(
+        BinaryEnvelopeHeader::decode_and_verify(&encoded, b"WSLX0001", 1, "test"),
+        Err(WordstrataError::ChecksumMismatch { .. })
+    ));
+}
+
+#[test]
+fn total_counts_parser_matches_v3_format() {
+    let sample = " \t1470,984,10,1\t2019,22826152232,121332926,258273\t\n";
+    let parsed = parse_total_counts_text(sample).unwrap();
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[&1470].match_count, 984);
+    assert_eq!(parsed[&2019].volume_count, 258273);
+    assert!(parse_total_counts_text("2019,10,2").is_err());
+}

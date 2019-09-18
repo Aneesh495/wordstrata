@@ -1,0 +1,26 @@
+//! Core domain types, Unicode/orthographic normalization, unit invariants,
+//! binary framing, and observability algebra for Wordstrata.
+
+pub mod checksum;
+pub mod error;
+pub mod normalize;
+pub mod types;
+pub mod units;
+
+pub use checksum::{
+    crc32_bytes, fnv1a_64, sha256_bytes, sha256_hex, BinaryEnvelopeHeader, ENVELOPE_HEADER_LEN,
+};
+pub use error::{Result, WordstrataError};
+pub use normalize::{
+    classify_lexical_category, normalize_ngram, parse_ngram_pos, split_surface_tokens,
+    NormalizationReport, NormalizationStep, ReversibleSurfaceMap, ScriptProfile,
+};
+pub use types::{
+    AnnualObservation, CanonicalLexemeId, CorpusDescriptor, CorpusId, DenominatorRow,
+    LexicalCategory, ObservationStatus, PosTag, QueryView, RawSurfaceId, UnavailabilityReason,
+    Year, CENSORING_FLOOR_V3, MAX_VALID_YEAR, MIN_VALID_YEAR,
+};
+pub use units::{
+    censoring_upper_bound_ppm, compute_doc_rate_ppm, compute_ppm, ensure_disjoint_corpora,
+    ensure_no_pos_double_count, parse_total_counts_text, volume_match_ratio,
+};
