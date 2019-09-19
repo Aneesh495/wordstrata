@@ -1,9 +1,10 @@
 use ws_core::{
     censoring_upper_bound_ppm, classify_lexical_category, compute_doc_rate_ppm, compute_ppm,
-    ensure_disjoint_corpora, ensure_no_pos_double_count, normalize_ngram, parse_ngram_pos,
-    parse_total_counts_text, sha256_bytes, BinaryEnvelopeHeader, CorpusId, DenominatorRow,
-    LexicalCategory, PosTag, QueryView, ReversibleSurfaceMap, ScriptProfile, WordstrataError,
-    Year, CENSORING_FLOOR_V3,
+    ensure_disjoint_corpora, ensure_no_pos_double_count, generate_regular_inflections,
+    heuristic_orthographic_counterpart, medial_s_confusion_forms, normalize_ngram, parse_ngram_pos,
+    parse_total_counts_text, resolve_annual_series, sha256_bytes, BinaryEnvelopeHeader, CorpusId,
+    DenominatorRow, LexicalCategory, ObservationStatus, PosTag, QueryView, ReversibleSurfaceMap,
+    ScriptProfile, SpellingRule, UnavailabilityReason, WordstrataError, Year, CENSORING_FLOOR_V3,
 };
 
 #[test]
@@ -129,4 +130,86 @@ fn total_counts_parser_matches_v3_format() {
     assert_eq!(parsed[&1470].match_count, 984);
     assert_eq!(parsed[&2019].volume_count, 258273);
     assert!(parse_total_counts_text("2019,10,2").is_err());
+}
+
+#[test]
+fn morphology_and_observability_status_oracle() {
+    let inflections = generate_regular_inflections("study", Some("verb"));
+    assert!(inflections.contains(&"studies".to_string()));
+    assert!(inflections.contains(&"studied".to_string()));
+    assert!(inflections.contains(&"studying".to_string()));
+
+    let pair = heuristic_orthographic_counterpart("colour").unwrap();
+    assert_eq!(pair, ("color".to_string(), SpellingRule::OurToOr));
+
+    let medial = medial_s_confusion_forms("best");
+    assert!(medial.contains_key("beft"));
+
+    let mut denoms = std::collections::BTreeMap::new();
+    denoms.insert(
+        1800,
+        DenominatorRow {
+            year: Year::new(1800).unwrap(),
+            match_count: 1_000_000,
+            page_count: 10_000,
+            volume_count: 50,
+        },
+    );
+    denoms.insert(
+        1801,
+        DenominatorRow {
+            year: Year::new(1801).unwrap(),
+            match_count: 2_000_000,
+            page_count: 20_000,
+            volume_count: 100,
+        },
+    );
+    let mut obs = std::collections::BTreeMap::new();
+    obs.insert(1801, (100, 12));
+
+    let (series, summary) = resolve_annual_series(
+        CorpusId::Eng2020,
+        QueryView::StrictSurface,
+        1799,
+        1801,
+        &denoms,
+        true,
+        true,
+        &obs,
+    );
+    assert_eq!(series.len(), 3);
+    assert!(matches!(
+        series[0].status,
+        ObservationStatus::Unavailable {
+            reason: UnavailabilityReason::YearOutsideCorpusSpan
+        }
+    ));
+    assert!(matches!(
+        series[1].status,
+        ObservationStatus::CensoredBelowThreshold {
+            upper_bound_corpus_total: 40,
+            ..
+        }
+    ));
+    assert!(matches!(series[2].status, ObservationStatus::Observed { .. }));
+    assert_eq!(summary.observed_years, 1);
+    assert_eq!(summary.censored_years, 1);
+    assert_eq!(summary.unavailable_years, 1);
+
+    // Raw-enumerated corpus returns MeasurableZero rather than CensoredBelowThreshold.
+    let (raw_series, raw_summary) = resolve_annual_series(
+        CorpusId::UsInaugural,
+        QueryView::StrictSurface,
+        1800,
+        1801,
+        &denoms,
+        true,
+        true,
+        &obs,
+    );
+    assert!(matches!(
+        raw_series[0].status,
+        ObservationStatus::MeasurableZero { .. }
+    ));
+    assert_eq!(raw_summary.measurable_zero_years, 1);
 }
