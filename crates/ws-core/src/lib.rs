@@ -3,7 +3,9 @@
 
 pub mod checksum;
 pub mod error;
+pub mod morphology;
 pub mod normalize;
+pub mod observability;
 pub mod types;
 pub mod units;
 
@@ -11,10 +13,15 @@ pub use checksum::{
     crc32_bytes, fnv1a_64, sha256_bytes, sha256_hex, BinaryEnvelopeHeader, ENVELOPE_HEADER_LEN,
 };
 pub use error::{Result, WordstrataError};
+pub use morphology::{
+    generate_regular_inflections, heuristic_orthographic_counterpart, medial_s_confusion_forms,
+    SpellingRule,
+};
 pub use normalize::{
     classify_lexical_category, normalize_ngram, parse_ngram_pos, split_surface_tokens,
     NormalizationReport, NormalizationStep, ReversibleSurfaceMap, ScriptProfile,
 };
+pub use observability::{resolve_annual_series, resolve_observation_status, SeriesCoverageSummary};
 pub use types::{
     AnnualObservation, CanonicalLexemeId, CorpusDescriptor, CorpusId, DenominatorRow,
     LexicalCategory, ObservationStatus, PosTag, QueryView, RawSurfaceId, UnavailabilityReason,
