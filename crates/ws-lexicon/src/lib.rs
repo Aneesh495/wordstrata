@@ -1,0 +1,15 @@
+//! WordNet 3.1 and SCOWL 2020.12.07 lexicon parsers, harmonizer, compressed Term Trie,
+//! and checksummed binary `.wslx` snapshot storage.
+
+pub mod scowl;
+pub mod store;
+pub mod trie;
+pub mod wordnet;
+
+pub use scowl::{parse_scowl_tar_gz, ScowlRecord, ScowlSummary, VariantPair};
+pub use store::{
+    build_harmonized_lexicon, LexiconEntry, LexiconManifest, LexiconSnapshot, WSLX_MAGIC,
+    WSLX_VERSION,
+};
+pub use trie::{TermTrie, TrieCandidate, TrieQueryStats};
+pub use wordnet::{parse_wordnet_tar_gz, WordNetEntry, WordNetPos, WordNetSummary};
