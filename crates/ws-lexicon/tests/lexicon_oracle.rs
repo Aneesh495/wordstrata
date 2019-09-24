@@ -1,0 +1,105 @@
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use std::io::Cursor;
+use tar::{Builder, Header};
+use ws_core::{CanonicalLexemeId, LexicalCategory, WordstrataError};
+use ws_lexicon::{
+    build_harmonized_lexicon, parse_scowl_tar_gz, parse_wordnet_tar_gz, LexiconSnapshot, TermTrie,
+};
+
+fn build_tar_gz(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    {
+        let mut tar = Builder::new(&mut gz);
+        for (path, data) in files {
+            let mut hdr = Header::new_gnu();
+            hdr.set_size(data.len() as u64);
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            tar.append_data(&mut hdr, *path, *data).unwrap();
+        }
+        tar.finish().unwrap();
+    }
+    gz.finish().unwrap()
+}
+
+#[test]
+fn harmonize_wordnet_scowl_and_wslx_roundtrip() {
+    let wn_index_noun = b"  1 WordNet header\ncolour n 1 1 @ 1 0 04956594  \ncolor n 1 1 @ 1 0 04956594  \nnursery_school n 1 1 @ 1 0 08400000  \nchild n 2 1 @ 2 0 09917593  \n";
+    let wn_index_verb = b"study v 2 1 @ 2 0 00644583  \n";
+    let wn_noun_exc = b"children child\n";
+    let wn_tgz = build_tar_gz(&[
+        ("dict/index.noun", wn_index_noun),
+        ("dict/index.verb", wn_index_verb),
+        ("dict/noun.exc", wn_noun_exc),
+    ]);
+
+    let scowl_tgz = build_tar_gz(&[
+        ("scowl-2020.12.07/final/american-words.10", b"color\nfavor\n"),
+        ("scowl-2020.12.07/final/british-words.10", b"colour\nfavour\n"),
+        ("scowl-2020.12.07/final/english-abbreviations.20", b"dr.\n"),
+        ("scowl-2020.12.07/final/english-proper-names.20", b"London\n"),
+    ]);
+
+    let (wn_entries, wn_sum) = parse_wordnet_tar_gz(Cursor::new(wn_tgz)).unwrap();
+    assert_eq!(wn_sum.unique_lemmas, 5);
+    assert_eq!(wn_sum.multiword_lemmas, 1);
+
+    let (sc_records, pairs, sc_sum) = parse_scowl_tar_gz(Cursor::new(scowl_tgz), 70).unwrap();
+    assert!(sc_sum.variant_pairs_matched >= 2);
+    assert!(pairs.iter().any(|p| p.us_form == "color" && p.gb_form == "colour"));
+
+    let snap = build_harmonized_lexicon(&wn_entries, wn_sum, &sc_records, pairs, sc_sum);
+    assert!(snap.lookup_exact("Nursery School").is_some());
+    assert_eq!(
+        snap.lookup_exact("London").unwrap().category,
+        LexicalCategory::ProperName
+    );
+    assert_eq!(
+        snap.lookup_exact("dr.").unwrap().category,
+        LexicalCategory::Abbreviation
+    );
+
+    // Verify `color` and `colour` share the exact same lexeme family ID
+    let c_us = snap.lookup_exact("color").unwrap();
+    let c_gb = snap.lookup_exact("colour").unwrap();
+    assert_eq!(c_us.family_id, c_gb.family_id);
+    assert!(c_us.variant_counterparts.contains(&"colour".to_string()));
+
+    // Verify .wslx binary roundtrip and corruption detection
+    let tmp = std::env::temp_dir().join("wordstrata_test_lexicon.wslx");
+    snap.save_wslx(&tmp).unwrap();
+    let loaded = LexiconSnapshot::load_wslx(&tmp).unwrap();
+    assert_eq!(loaded.manifest.lexicon_sha256, snap.manifest.lexicon_sha256);
+    assert_eq!(loaded.entries.len(), snap.entries.len());
+
+    // Corrupt a payload byte and verify rejection
+    let mut raw = std::fs::read(&tmp).unwrap();
+    let last = raw.len() - 1;
+    raw[last] ^= 0x5A;
+    std::fs::write(&tmp, &raw).unwrap();
+    assert!(matches!(
+        LexiconSnapshot::load_wslx(&tmp),
+        Err(WordstrataError::ChecksumMismatch { .. })
+    ));
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn term_trie_bounded_prefix_and_fuzzy_lookup() {
+    let mut trie = TermTrie::new();
+    for (i, w) in ["color", "colour", "colors", "colossal", "kindergarten"]
+        .iter()
+        .enumerate()
+    {
+        trie.insert(w, CanonicalLexemeId(i as u32));
+    }
+
+    let (pref, stats) = trie.prefix_search("col", 3, 100);
+    assert_eq!(pref.len(), 3);
+    assert!(!stats.truncated || pref.len() == 3);
+
+    let (fuzzy, fstats) = trie.fuzzy_search("colr", 1, 5, 500);
+    assert!(fuzzy.iter().any(|c| c.term == "color" && c.edit_distance == 1));
+    assert!(fstats.nodes_visited > 0);
+}
