@@ -1,0 +1,18 @@
+//! Bounded streaming acquisition, Google Books Ngram v3 line parsing,
+//! external k-way spill merge, and original raw-text tokenization.
+
+pub mod merge;
+pub mod ngram_v3;
+pub mod stream;
+pub mod tokenizer;
+
+pub use merge::{ExternalSorterConfig, MergedSeriesEntry, RunMerger, SpillRecord};
+pub use ngram_v3::{parse_v3_line, ParsedV3Row, V3ParseMetrics, V3YearPoint};
+pub use stream::{
+    fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint, ChunkHashRecord,
+    ShardIngestionStats, StreamSourceConfig,
+};
+pub use tokenizer::{
+    ingest_raw_document_set, recount_deterministic_sample, tokenize_english_text,
+    RawDocumentInput, RawCorpusCounts, RecountVerification, TokenizationStats,
+};
