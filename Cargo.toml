@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/ws-core",
     "crates/ws-lexicon",
+    "crates/ws-ingest",
 ]
 
 [workspace.package]

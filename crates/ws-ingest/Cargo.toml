@@ -1,0 +1,21 @@
+[package]
+name = "ws-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ws-core = { path = "../ws-core" }
+ws-lexicon = { path = "../ws-lexicon" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+flate2 = { workspace = true }
+sha2 = { workspace = true }
+crc32fast = { workspace = true }
+reqwest = { workspace = true }
+rayon = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+tar = { workspace = true }
