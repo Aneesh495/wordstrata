@@ -1,0 +1,20 @@
+[package]
+name = "ws-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ws-core = { path = "../ws-core" }
+ws-lexicon = { path = "../ws-lexicon" }
+ws-ingest = { path = "../ws-ingest" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zstd = { workspace = true }
+crc32fast = { workspace = true }
+rayon = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+tar = { workspace = true }

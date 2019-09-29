@@ -4,6 +4,7 @@ members = [
     "crates/ws-core",
     "crates/ws-lexicon",
     "crates/ws-ingest",
+    "crates/ws-index",
 ]
 
 [workspace.package]
