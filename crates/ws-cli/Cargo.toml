@@ -1,0 +1,33 @@
+[package]
+name = "ws-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "wordstrata"
+path = "src/main.rs"
+
+[dependencies]
+ws-core = { path = "../ws-core" }
+ws-lexicon = { path = "../ws-lexicon" }
+ws-ingest = { path = "../ws-ingest" }
+ws-index = { path = "../ws-index" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+chrono = { workspace = true }
+rayon = { workspace = true }
+zip = { workspace = true }
+reqwest = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+tar = { workspace = true }
