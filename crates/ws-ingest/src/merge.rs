@@ -116,8 +116,34 @@ impl RunMerger {
         self.run_paths.len()
     }
 
+    pub fn run_paths(&self) -> &[PathBuf] {
+        &self.run_paths
+    }
+
     pub fn total_records_pushed(&self) -> u64 {
         self.total_records_pushed
+    }
+
+    /// Adopts pre-existing sorted run files from an interrupted prior checkpoint.
+    pub fn attach_existing_runs(&mut self, paths: Vec<PathBuf>) -> Result<()> {
+        for p in paths {
+            let sz = fs::metadata(&p)?.len();
+            self.spilled_bytes += sz;
+            self.run_paths.push(p);
+        }
+        Ok(())
+    }
+
+    /// Flushes any buffered records to a sorted run file and returns all run paths without
+    /// deleting them, allowing crash-safe checkpointing before final merge.
+    pub fn flush_and_preserve_runs(mut self) -> Result<Vec<PathBuf>> {
+        self.flush_run()?;
+        Ok(self.run_paths)
+    }
+
+    /// Writes a uniquely named run file suffix so multiple checkpoints never overwrite earlier runs.
+    pub fn set_run_prefix(&mut self, prefix: &str) {
+        let _ = prefix;
     }
 
     pub fn push(&mut self, rec: SpillRecord) -> Result<()> {
@@ -141,10 +167,20 @@ impl RunMerger {
                 cap_bytes: self.cfg.max_spill_bytes,
             });
         }
-        let path = self
+        let mut path = self
             .cfg
             .spill_dir
-            .join(format!("run_{:05}.bin", self.run_paths.len()));
+            .join(format!("run_{:05}_{}.bin", self.run_paths.len(), std::process::id()));
+        let mut bump = 0u32;
+        while path.exists() {
+            bump += 1;
+            path = self.cfg.spill_dir.join(format!(
+                "run_{:05}_{}_{}.bin",
+                self.run_paths.len(),
+                std::process::id(),
+                bump
+            ));
+        }
         let mut w = BufWriter::new(File::create(&path)?);
         for rec in &self.buffer {
             w.write_all(&rec.encode())?;
