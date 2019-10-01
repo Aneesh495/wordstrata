@@ -9,8 +9,8 @@ pub mod tokenizer;
 pub use merge::{ExternalSorterConfig, MergedSeriesEntry, RunMerger, SpillRecord};
 pub use ngram_v3::{parse_v3_line, ParsedV3Row, V3ParseMetrics, V3YearPoint};
 pub use stream::{
-    fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint, ChunkHashRecord,
-    ShardIngestionStats, StreamSourceConfig,
+    build_http_client, fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint,
+    ChunkHashRecord, ShardIngestionStats, StreamSourceConfig,
 };
 pub use tokenizer::{
     ingest_raw_document_set, recount_deterministic_sample, tokenize_english_text,
