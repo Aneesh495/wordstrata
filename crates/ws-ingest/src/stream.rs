@@ -147,13 +147,41 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
+/// Builds a blocking `reqwest::Client` honoring `SSL_CERT_FILE` / `CURL_CA_BUNDLE`
+/// when operating behind a TLS-inspecting proxy, falling back cleanly to webpki roots.
+pub fn build_http_client(timeout_secs: u64) -> Result<Client> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::ACCEPT,
+        reqwest::header::HeaderValue::from_static("*/*"),
+    );
+    let mut builder = Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .default_headers(headers)
+        .user_agent("curl/8.7.1");
+    for env_key in ["SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE"] {
+        if let Ok(path) = std::env::var(env_key) {
+            if let Ok(pem) = std::fs::read(&path) {
+                if let Ok(certs) = reqwest::Certificate::from_pem_bundle(&pem) {
+                    for cert in certs {
+                        builder = builder.add_root_certificate(cert);
+                    }
+                    break;
+                } else if let Ok(cert) = reqwest::Certificate::from_pem(&pem) {
+                    builder = builder.add_root_certificate(cert);
+                    break;
+                }
+            }
+        }
+    }
+    builder
+        .build()
+        .map_err(|e| WordstrataError::MalformedRecord(format!("http client build: {e}")))
+}
+
 /// Fetches a small manifest/archive/denominator URL with retry and returns raw bytes + SHA-256.
 pub fn fetch_url_bytes_verified(url: &str, timeout_secs: u64, retries: usize) -> Result<(Vec<u8>, String)> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
-        .user_agent("Wordstrata/0.1 (research lexical indexer)")
-        .build()
-        .map_err(|e| WordstrataError::MalformedRecord(format!("http client build: {e}")))?;
+    let client = build_http_client(timeout_secs)?;
 
     let mut last_err = String::new();
     for attempt in 0..=retries {
@@ -194,11 +222,7 @@ pub fn stream_gzip_shard(
     cfg: &StreamSourceConfig,
 ) -> Result<ShardIngestionStats> {
     if source_uri.starts_with("http://") || source_uri.starts_with("https://") {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(cfg.request_timeout_secs))
-            .user_agent("Wordstrata/0.1 (research lexical indexer)")
-            .build()
-            .map_err(|e| WordstrataError::MalformedRecord(format!("http client build: {e}")))?;
+        let client = build_http_client(cfg.request_timeout_secs)?;
 
         let mut last_err = String::new();
         for attempt in 0..=cfg.max_retries {

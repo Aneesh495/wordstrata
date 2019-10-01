@@ -10,7 +10,8 @@ use ws_lexicon::{
 };
 
 const WORDNET_URL: &str = "https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz";
-const SCOWL_URL: &str = "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz";
+const SCOWL_URL: &str =
+    "https://downloads.sourceforge.net/project/wordlist/SCOWL/2020.12.07/scowl-2020.12.07.tar.gz";
 
 #[derive(Serialize)]
 struct LexiconBuildRecord {
@@ -88,10 +89,17 @@ pub fn run(
 fn load_or_fetch(cache_path: &Path, url: &str) -> Result<(Vec<u8>, String)> {
     if cache_path.exists() {
         let bytes = fs::read(cache_path)?;
-        let sha = sha256_hex(&bytes);
-        return Ok((bytes, sha));
+        if bytes.starts_with(&[0x1f, 0x8b]) {
+            let sha = sha256_hex(&bytes);
+            return Ok((bytes, sha));
+        }
+        let _ = fs::remove_file(cache_path);
     }
     let (bytes, sha) = fetch_url_bytes_verified(url, 120, 3)?;
+    ensure!(
+        bytes.starts_with(&[0x1f, 0x8b]),
+        "downloaded archive from {url} is not valid gzip (missing 0x1f8b magic)"
+    );
     let tmp = cache_path.with_extension("part");
     fs::write(&tmp, &bytes)?;
     fs::rename(tmp, cache_path)?;

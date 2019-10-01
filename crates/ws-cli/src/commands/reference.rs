@@ -8,8 +8,8 @@ use std::path::Path;
 use ws_core::{sha256_hex, CorpusId};
 use ws_index::build_corpus_index_from_raw;
 use ws_ingest::{
-    fetch_url_bytes_verified, ingest_raw_document_set, recount_deterministic_sample,
-    RawDocumentInput, RecountVerification,
+    build_http_client, fetch_url_bytes_verified, ingest_raw_document_set,
+    recount_deterministic_sample, RawDocumentInput, RecountVerification,
 };
 use ws_lexicon::LexiconSnapshot;
 use zip::ZipArchive;
@@ -280,10 +280,7 @@ fn load_or_fetch_openalex(profile: &str, jsonl_path: &Path) -> Result<Vec<RawDoc
     };
     let per_page = if profile == "full" { 200 } else { 40 };
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .user_agent("Wordstrata/0.1 (mailto:research@wordstrata.local)")
-        .build()?;
+    let client = build_http_client(30)?;
 
     let mut docs = Vec::new();
     for yr in years {
