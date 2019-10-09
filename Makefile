@@ -64,7 +64,7 @@ acceptance: build
 	$(PYTHON) -m wordstrata_lab.cli acceptance --run-id $(RUN_ID) --profile $(PROFILE)
 
 verify:
-	$(PYTHON) -m wordstrata_lab.verifier --evidence $(EVIDENCE)
+	$(PYTHON) -m wordstrata_lab.verifier --evidence $(EVIDENCE) --binary $(RUST_BIN) --index-dir data/index --run-negative-controls
 
 release: docs test
 	$(PYTHON) scripts/package_release.py --out-dir release
