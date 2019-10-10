@@ -1,10 +1,12 @@
 use ws_core::{
     censoring_upper_bound_ppm, classify_lexical_category, compute_doc_rate_ppm, compute_ppm,
-    ensure_disjoint_corpora, ensure_no_pos_double_count, generate_regular_inflections,
-    heuristic_orthographic_counterpart, medial_s_confusion_forms, normalize_ngram, parse_ngram_pos,
-    parse_total_counts_text, resolve_annual_series, sha256_bytes, BinaryEnvelopeHeader, CorpusId,
-    DenominatorRow, LexicalCategory, ObservationStatus, PosTag, QueryView, ReversibleSurfaceMap,
-    ScriptProfile, SpellingRule, UnavailabilityReason, WordstrataError, Year, CENSORING_FLOOR_V3,
+    ensure_disjoint_corpora, ensure_no_pos_double_count, expand_historical_variants,
+    generate_regular_inflections, heuristic_orthographic_counterpart, is_standard_abbreviation,
+    medial_s_confusion_forms, modernize_archaic_orthography, normalize_ngram, parse_dsl_expr,
+    parse_ngram_pos, parse_total_counts_text, resolve_annual_series, sha256_bytes, ArchaicRule,
+    BinaryEnvelopeHeader, CorpusId, DenominatorRow, LexicalCategory, ObservationStatus, PosTag,
+    QueryView, ReversibleSurfaceMap, ScriptProfile, SpellingRule, UnavailabilityReason,
+    WordstrataError, Year, CENSORING_FLOOR_V3,
 };
 
 #[test]
@@ -212,4 +214,40 @@ fn morphology_and_observability_status_oracle() {
         ObservationStatus::MeasurableZero { .. }
     ));
     assert_eq!(raw_summary.measurable_zero_years, 1);
+}
+
+#[test]
+fn dsl_parser_and_archaic_token_rules_oracle() {
+    let expr = parse_dsl_expr("(applesauce / (apple sauce + applesauce))").unwrap();
+    let mut terms = Vec::new();
+    expr.collect_terms(&mut terms);
+    assert_eq!(terms.len(), 3);
+    assert!(expr.validate_semantics(CorpusId::Eng2020).is_ok());
+
+    // Hyphenated bracketed phrase and corpus override
+    let expr_h = parse_dsl_expr("([well-meaning]:eng-gb-2020 * 1000)").unwrap();
+    assert!(expr_h.validate_semantics(CorpusId::Eng2020).is_ok());
+
+    // Reject mixing tagged + untagged forms of the same surface in addition
+    let bad_pos = parse_dsl_expr("(tackle + tackle_NOUN)").unwrap();
+    assert!(matches!(
+        bad_pos.validate_semantics(CorpusId::Eng2020),
+        Err(WordstrataError::DoubleCountPosAttempt)
+    ));
+
+    // Reject summing overlapping corpora
+    let bad_corp = parse_dsl_expr("(color:eng-2020 + color:eng-us-2020)").unwrap();
+    assert!(matches!(
+        bad_corp.validate_semantics(CorpusId::Eng2020),
+        Err(WordstrataError::OverlappingCorpora(_, _))
+    ));
+
+    // Archaic orthography rules
+    let arch = modernize_archaic_orthography("iustice");
+    assert_eq!(arch.modernized, "justice");
+    assert!(arch.applied_rules.contains(&ArchaicRule::IJCanonicalization));
+    let eth = modernize_archaic_orthography("maketh");
+    assert_eq!(eth.modernized, "makes");
+    assert!(is_standard_abbreviation("e.g."));
+    assert!(expand_historical_variants("upon").contains("vpon"));
 }

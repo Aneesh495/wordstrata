@@ -6,6 +6,8 @@ pub mod error;
 pub mod morphology;
 pub mod normalize;
 pub mod observability;
+pub mod query_dsl;
+pub mod token_rules;
 pub mod types;
 pub mod units;
 
@@ -22,6 +24,11 @@ pub use normalize::{
     NormalizationReport, NormalizationStep, ReversibleSurfaceMap, ScriptProfile,
 };
 pub use observability::{resolve_annual_series, resolve_observation_status, SeriesCoverageSummary};
+pub use query_dsl::{parse_dsl_expr, view_for_dsl_term, BinaryOp, DslExpr, DslTermSpec};
+pub use token_rules::{
+    expand_historical_variants, is_standard_abbreviation, modernize_archaic_orthography,
+    ArchaicNormalizationResult, ArchaicRule,
+};
 pub use types::{
     AnnualObservation, CanonicalLexemeId, CorpusDescriptor, CorpusId, DenominatorRow,
     LexicalCategory, ObservationStatus, PosTag, QueryView, RawSurfaceId, UnavailabilityReason,
