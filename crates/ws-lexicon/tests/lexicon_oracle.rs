@@ -4,7 +4,9 @@ use std::io::Cursor;
 use tar::{Builder, Header};
 use ws_core::{CanonicalLexemeId, LexicalCategory, WordstrataError};
 use ws_lexicon::{
-    build_harmonized_lexicon, parse_scowl_tar_gz, parse_wordnet_tar_gz, LexiconSnapshot, TermTrie,
+    build_harmonized_lexicon, lex_filenum_name, parse_scowl_tar_gz, parse_wordnet_domains_tar_gz,
+    parse_wordnet_tar_gz, FrontCodedLexiconTable, InflectionReverseIndex, LexiconSnapshot,
+    TermTrie,
 };
 
 fn build_tar_gz(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -102,4 +104,33 @@ fn term_trie_bounded_prefix_and_fuzzy_lookup() {
     let (fuzzy, fstats) = trie.fuzzy_search("colr", 1, 5, 500);
     assert!(fuzzy.iter().any(|c| c.term == "color" && c.edit_distance == 1));
     assert!(fstats.nodes_visited > 0);
+}
+
+#[test]
+fn wordnet_domains_and_front_coded_table_oracle() {
+    let data_noun = b"  1 WordNet header\n04956594 07 n 02 color 0 colour 0 001 @ 04955863 n 0000 | visual property\n";
+    let tgz = build_tar_gz(&[("dict/data.noun", data_noun)]);
+    let dom = parse_wordnet_domains_tar_gz(Cursor::new(tgz)).unwrap();
+    assert_eq!(dom.synsets_parsed, 1);
+    assert_eq!(lex_filenum_name(7), "noun.attribute");
+    assert!(dom.lemma_profiles["colour"]
+        .domains
+        .contains("noun.attribute"));
+
+    let terms = vec![
+        ("alpha".to_string(), CanonicalLexemeId(0)),
+        ("alphabet".to_string(), CanonicalLexemeId(1)),
+        ("alphabetical".to_string(), CanonicalLexemeId(2)),
+        ("color".to_string(), CanonicalLexemeId(3)),
+        ("colour".to_string(), CanonicalLexemeId(4)),
+        ("colorful".to_string(), CanonicalLexemeId(5)),
+    ];
+    let tbl = FrontCodedLexiconTable::build(&terms, 4);
+    assert!(tbl.compression_ratio() > 1.2);
+    tbl.verify_exhaustive(&terms).unwrap();
+    assert_eq!(tbl.lookup("missing"), None);
+
+    let mut inv = InflectionReverseIndex::default();
+    inv.insert("children", CanonicalLexemeId(10));
+    assert_eq!(inv.lookup_roots("Children"), &[CanonicalLexemeId(10)]);
 }

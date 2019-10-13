@@ -1,10 +1,17 @@
 //! WordNet 3.1 and SCOWL 2020.12.07 lexicon parsers, harmonizer, compressed Term Trie,
 //! and checksummed binary `.wslx` snapshot storage.
 
+pub mod domains;
+pub mod radix_index;
 pub mod scowl;
 pub mod store;
 pub mod trie;
 pub mod wordnet;
+
+pub use domains::{
+    lex_filenum_name, parse_wordnet_domains_tar_gz, DomainCorpusSummary, LemmaDomainProfile,
+};
+pub use radix_index::{FrontCodedLexiconTable, InflectionReverseIndex};
 
 pub use scowl::{parse_scowl_tar_gz, ScowlRecord, ScowlSummary, VariantPair};
 pub use store::{
