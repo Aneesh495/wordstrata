@@ -8,9 +8,11 @@ use ws_core::{
     WordstrataError, Year,
 };
 use ws_index::{
-    build_corpus_index_from_merger, build_corpus_index_from_raw, decode_year_series,
-    encode_year_series, migrate_partition_v1_to_v2, read_partition_entries, write_partition_file,
-    SeriesPoint, SeriesQueryRequest, WordstrataEngine, WSSP_VERSION_V1, WSSP_VERSION_V2,
+    assert_scalar_engine_equivalence, build_corpus_index_from_merger,
+    build_corpus_index_from_raw, decode_year_series, encode_year_series, evaluate_dsl_expression,
+    migrate_partition_v1_to_v2, read_partition_entries, scalar_reference_query_series,
+    write_partition_file, CompositeCellStatus, SeriesPoint, SeriesQueryRequest, WordstrataEngine,
+    WSSP_VERSION_V1, WSSP_VERSION_V2,
 };
 use ws_ingest::{ingest_raw_document_set, ExternalSorterConfig, RawDocumentInput, RunMerger, SpillRecord};
 use ws_lexicon::{build_harmonized_lexicon, parse_scowl_tar_gz, parse_wordnet_tar_gz};
@@ -306,6 +308,40 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
         ObservationStatus::Unavailable {
             reason: UnavailabilityReason::OutOfLexiconUnindexed
         }
+    ));
+
+    // Differential equivalence between uncached scalar reference and cached engine
+    let scalar_s = scalar_reference_query_series(
+        &tmp,
+        &lexicon,
+        "color",
+        CorpusId::EngUs2020,
+        1949,
+        1951,
+    )
+    .unwrap();
+    assert_scalar_engine_equivalence(&scalar_s, &res1.series).unwrap();
+
+    // Composition DSL evaluation `(color + colour)` -> 50 + 5 = 55 ppm in 1950, censored in 1951
+    let dsl_res = evaluate_dsl_expression(
+        &engine,
+        "(color + colour)",
+        CorpusId::EngUs2020,
+        1949,
+        1951,
+    )
+    .unwrap();
+    assert!(matches!(
+        dsl_res.series[0].status,
+        CompositeCellStatus::Unavailable { .. }
+    ));
+    assert!(matches!(
+        dsl_res.series[1].status,
+        CompositeCellStatus::Value { value } if (value - 55.0).abs() < 1e-9
+    ));
+    assert!(matches!(
+        dsl_res.series[2].status,
+        CompositeCellStatus::Censored { .. }
     ));
 
     let _ = std::fs::remove_dir_all(&tmp);

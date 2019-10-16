@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use ws_core::CorpusId;
-use ws_index::{BatchQueryRequest, WordstrataEngine};
+use ws_index::{evaluate_dsl_expression, BatchQueryRequest, WordstrataEngine};
 
 #[derive(Clone)]
 struct AppState {
@@ -77,6 +77,20 @@ struct VariantParam {
     term: String,
 }
 
+#[derive(Deserialize)]
+struct ComposeParams {
+    expr: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+fn default_compose_corpus() -> String {
+    "eng-gb-2020".to_string()
+}
+
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
@@ -121,6 +135,7 @@ pub async fn serve(
         .route("/api/v1/lexicon/search", get(search_lexicon))
         .route("/api/v1/lexicon/variants", get(get_variants))
         .route("/api/v1/query", get(query_series))
+        .route("/api/v1/compose", get(compose_dsl))
         .route("/api/v1/batch", post(query_batch))
         .route("/api/v1/categories", get(get_categories))
         .route("/api/v1/zipf", get(get_zipf))
@@ -272,6 +287,15 @@ async fn query_series(
         "lexicon_sha256": st.engine.lexicon().manifest.lexicon_sha256,
         "data": res,
     })))
+}
+
+async fn compose_dsl(
+    State(st): State<AppState>,
+    Query(params): Query<ComposeParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let res = evaluate_dsl_expression(&st.engine, &params.expr, cid, params.start, params.end)?;
+    Ok(Json(serde_json::to_value(res)?))
 }
 
 async fn query_batch(

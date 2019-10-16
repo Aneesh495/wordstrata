@@ -119,6 +119,19 @@ enum Commands {
         #[arg(long, default_value = "evidence/stress.json")]
         out: PathBuf,
     },
+    /// Evaluate an Ngram composition DSL expression across years
+    EvalDsl {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        expr: String,
+        #[arg(long, default_value = "eng-gb-2020")]
+        corpus: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+    },
     /// Serve HTTP JSON API and static TypeScript exploration atlas
     Serve {
         #[arg(long, default_value = "data/index")]
@@ -213,6 +226,13 @@ async fn main() -> Result<()> {
         Commands::Migrate { src, dst } => commands::query_ops::run_migrate(&src, &dst),
         Commands::Benchmark { index_dir, out } => commands::query_ops::run_benchmark(&index_dir, &out),
         Commands::Stress { index_dir, out } => commands::query_ops::run_stress(&index_dir, &out),
+        Commands::EvalDsl {
+            index_dir,
+            expr,
+            corpus,
+            start_year,
+            end_year,
+        } => commands::query_ops::run_eval_dsl(&index_dir, &expr, &corpus, start_year, end_year),
         Commands::Serve {
             index_dir,
             reference_dir,

@@ -5,9 +5,10 @@ use std::io::{Cursor, Write};
 use tar::{Builder, Header};
 use ws_core::{CorpusId, WordstrataError};
 use ws_ingest::{
-    ingest_raw_document_set, parse_v3_line, recount_deterministic_sample, stream_gzip_shard,
-    tokenize_english_text, ExternalSorterConfig, RawDocumentInput, RunMerger, SpillRecord,
-    StreamSourceConfig, V3ParseMetrics,
+    ingest_raw_document_set, parse_v1_line, parse_v2_line, parse_v3_line,
+    recount_deterministic_sample, stream_gzip_shard, tokenize_english_text, CorpusQualityAudit,
+    ExternalSorterConfig, RawDocumentInput, RunMerger, SpillRecord, StreamSourceConfig,
+    V3ParseMetrics, VintageParseMetrics,
 };
 use ws_lexicon::{build_harmonized_lexicon, parse_scowl_tar_gz, parse_wordnet_tar_gz};
 
@@ -194,4 +195,18 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     let recount = recount_deterministic_sample(CorpusId::Brown1961, &docs, 1);
     assert!(recount.exact_match);
     assert_eq!(recount.expected_tokens, counts.stats.total_tokens);
+
+    // Vintage v1 & v2 parsers + quality audit
+    let mut vm = VintageParseMetrics::default();
+    let v2 = parse_v2_line("circumvallate\t1978\t335\t91\n", &mut vm).unwrap();
+    assert_eq!(v2.match_count, 335);
+    assert_eq!(v2.volume_count, 91);
+    let v1 = parse_v1_line("analysis\t1991\t10\t5\t2\n", &mut vm).unwrap();
+    assert_eq!(v1.page_count, Some(5));
+
+    let mut m3 = V3ParseMetrics::default();
+    let r3 = parse_v3_line("test\t1950,2000,2\n", &mut m3).unwrap();
+    let mut qa = CorpusQualityAudit::default();
+    qa.observe_row(&r3);
+    assert_eq!(qa.extreme_concentration_rows, 1);
 }

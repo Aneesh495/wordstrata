@@ -3,15 +3,19 @@
 
 pub mod builder;
 pub mod codec;
+pub mod composition_eval;
 pub mod corpus_meta;
 pub mod engine;
+pub mod scalar_ref;
 
 pub use builder::{build_corpus_index_from_merger, build_corpus_index_from_raw};
-
 pub use codec::{
     decode_year_series, encode_year_series, migrate_partition_v1_to_v2, read_partition_entries,
     write_partition_file, PartitionIndexEntry, SeriesPoint, SERIES_PARTITION_COUNT, WSSP_MAGIC,
     WSSP_VERSION_V1, WSSP_VERSION_V2,
+};
+pub use composition_eval::{
+    evaluate_dsl_expression, CompositeCellStatus, CompositeYearPoint, DslEvalResult,
 };
 pub use corpus_meta::{
     CategoryYearMass, CorpusIndexMeta, ZipfRankEntry, WSIX_MAGIC, WSIX_VERSION,
@@ -20,3 +24,4 @@ pub use engine::{
     BatchQueryRequest, BatchQueryResponse, MultiCorpusSeriesResult, QueryCostMetrics,
     SeriesQueryRequest, SeriesQueryResponse, WordstrataEngine,
 };
+pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};

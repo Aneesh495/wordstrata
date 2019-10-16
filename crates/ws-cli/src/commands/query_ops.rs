@@ -3,7 +3,10 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 use ws_core::{CorpusId, ObservationStatus, PosTag, QueryView};
-use ws_index::{migrate_partition_v1_to_v2, BatchQueryRequest, SeriesQueryRequest, WordstrataEngine};
+use ws_index::{
+    evaluate_dsl_expression, migrate_partition_v1_to_v2, BatchQueryRequest, SeriesQueryRequest,
+    WordstrataEngine,
+};
 
 pub fn parse_view(s: &str) -> Result<QueryView> {
     let lower = s.trim().to_ascii_lowercase();
@@ -292,5 +295,19 @@ pub fn run_stress(index_dir: &Path, out: &Path) -> Result<()> {
     }
     fs::write(out, serde_json::to_vec_pretty(&report)?)?;
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+pub fn run_eval_dsl(
+    index_dir: &Path,
+    expr: &str,
+    corpus: &str,
+    start_year: i16,
+    end_year: i16,
+) -> Result<()> {
+    let engine = WordstrataEngine::open(index_dir, 32 * 1024 * 1024)?;
+    let cid = CorpusId::parse(corpus)?;
+    let out = evaluate_dsl_expression(&engine, expr, cid, start_year, end_year)?;
+    println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
 }
