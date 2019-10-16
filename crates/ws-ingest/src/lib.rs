@@ -3,16 +3,20 @@
 
 pub mod merge;
 pub mod ngram_v3;
+pub mod quality_audit;
 pub mod stream;
 pub mod tokenizer;
+pub mod v2_compat;
 
 pub use merge::{ExternalSorterConfig, MergedSeriesEntry, RunMerger, SpillRecord};
 pub use ngram_v3::{parse_v3_line, ParsedV3Row, V3ParseMetrics, V3YearPoint};
+pub use quality_audit::CorpusQualityAudit;
 pub use stream::{
     build_http_client, fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint,
     ChunkHashRecord, ShardIngestionStats, StreamSourceConfig,
 };
 pub use tokenizer::{
     ingest_raw_document_set, recount_deterministic_sample, tokenize_english_text,
-    RawDocumentInput, RawCorpusCounts, RecountVerification, TokenizationStats,
+    RawCorpusCounts, RawDocumentInput, RecountVerification, TokenizationStats,
 };
+pub use v2_compat::{parse_v1_line, parse_v2_line, VintageNgramRow, VintageParseMetrics};
