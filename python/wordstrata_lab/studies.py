@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from .bias_ocr import analyze_medial_s_confusion, analyze_volume_concentration
+from .cross_corpus import compare_corpus_pair
 from .denominators import (
     audit_denominator_series,
     compute_log_exposure_offset,
@@ -31,6 +32,9 @@ from .models_sequence import (
     train_and_evaluate_sequence,
 )
 from .models_sparse import compare_window_lengths, empirical_bayes_shrinkage, fit_hurdle_poisson_offset
+from .report_charts import generate_study_figures
+from .survival_adoption import fit_logistic_adoption_scurve
+from .time_series_diag import mann_kendall_sen, run_serial_diagnostics
 
 # Carefully selected cohort covering common words, spelling pairs, OCR artifacts,
 # historical shock terms, technical terms, rare words, multiword phrases, and negative controls.
@@ -235,6 +239,51 @@ def run_all_studies(
     else:
         eb_prior_m, eb_prior_v = 0.0, 0.0
 
+    # Non-parametric Mann-Kendall + serial Pettitt/Ljung-Box diagnostics & cross-corpus CCC
+    serial_diag_rows: list[dict[str, Any]] = []
+    for term in ["pandemic", "computer", "freedom", "climate"]:
+        if target_ocr_corpus and (term, target_ocr_corpus, "case_folded") in series_cache:
+            yrs, _, _, ppm, st = parse_series_arrays(series_cache[(term, target_ocr_corpus, "case_folded")])
+            mk = mann_kendall_sen(yrs, ppm, st == 1)
+            sd = run_serial_diagnostics(yrs, np.where(st == 1, ppm, np.nan))
+            serial_diag_rows.append({"term": term, "corpus": target_ocr_corpus, **asdict(mk), **asdict(sd)})
+
+    concordance_rows: list[dict[str, Any]] = []
+    if "eng-us-2020" in gbooks_corpora and "eng-gb-2020" in gbooks_corpora:
+        for term in ["freedom", "science", "computer", "pandemic", "color", "colour"]:
+            ia = series_cache.get((term, "eng-us-2020", "case_folded"))
+            ib = series_cache.get((term, "eng-gb-2020", "case_folded"))
+            if ia and ib:
+                ya, _, _, pa, sa = parse_series_arrays(ia)
+                yb, _, _, pb, sb = parse_series_arrays(ib)
+                concordance_rows.append(
+                    asdict(compare_corpus_pair("eng-us-2020", ya, pa, sa == 1, "eng-gb-2020", yb, pb, sb == 1))
+                )
+    if gbooks_corpora and "openalex-en" in ref_corpora:
+        gc = gbooks_corpora[0]
+        for term in ["computer", "algorithm", "pandemic", "science"]:
+            ia = series_cache.get((term, gc, "case_folded"))
+            ib = series_cache.get((term, "openalex-en", "case_folded"))
+            if ia and ib:
+                ya, _, _, pa, sa = parse_series_arrays(ia)
+                yb, _, _, pb, sb = parse_series_arrays(ib)
+                concordance_rows.append(
+                    asdict(compare_corpus_pair(gc, ya, pa, sa == 1, "openalex-en", yb, pb, sb == 1))
+                )
+
+    scurve_fits: list[dict[str, Any]] = []
+    if "eng-us-2020" in gbooks_corpora:
+        for us_w, gb_w in [("color", "colour"), ("organize", "organise"), ("center", "centre")]:
+            iu = series_cache.get((us_w, "eng-us-2020", "case_folded"))
+            ig = series_cache.get((gb_w, "eng-us-2020", "case_folded"))
+            if iu and ig:
+                yu, _, _, pu, su = parse_series_arrays(iu)
+                _, _, _, pg, sg = parse_series_arrays(ig)
+                mask = (su == 1) & (sg == 1) & ((pu + pg) > 0)
+                shares = np.where(mask, pu / np.maximum(1e-9, pu + pg), np.nan)
+                fit = fit_logistic_adoption_scurve(yu, shares, mask)
+                scurve_fits.append({"pair": f"{us_w}/{gb_w}", "corpus": "eng-us-2020", **asdict(fit)})
+
     # Study 06: Hurdle Poisson on raw-enumerated reference corpora (`openalex-en` / `us-state-union`)
     hurdle_rows: list[dict[str, Any]] = []
     for rc in [c for c in ("openalex-en", "us-state-union") if c in available_corpora]:
@@ -384,12 +433,17 @@ def run_all_studies(
         "changepoints": changepoint_rows,
         "hurdle_reference_models": hurdle_rows,
         "spelling_pairs": spelling_pairs_eval,
+        "spelling_scurves": scurve_fits,
+        "serial_diagnostics": serial_diag_rows,
+        "cross_corpus_concordance": concordance_rows,
         "multiword_eval": multiword_eval,
         "negative_controls": neg_ctrl_eval,
         "sequence_learning": seq_results,
         "hypotheses_fdr": hyp_outcomes,
     }
 
+    fig_paths = generate_study_figures(bundle, out_dir / "figures")
+    bundle["generated_figures"] = [str(p.relative_to(out_dir)) for p in fig_paths]
     (out_dir / "studies_summary.json").write_text(json.dumps(bundle, indent=2), encoding="utf-8")
     _write_study_and_thesis_docs(paths.root, bundle)
     return bundle
