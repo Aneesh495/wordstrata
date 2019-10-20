@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
 import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
 import { SpellingNetworkPanel } from "./components/SpellingNetworkPanel";
+import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
 import { ZipfAndCategoryPanel } from "./components/ZipfAndCategoryPanel";
 import { buildProvenanceCsv } from "./decimate";
@@ -423,6 +425,14 @@ export const App: React.FC = () => {
           setTerm(t);
         }}
       />
+
+      <CompositionLabPanel
+        defaultCorpus={primaryCorpus}
+        startYear={startYear}
+        endYear={endYear}
+      />
+
+      <StudyExplorerPanel />
     </div>
   );
 };

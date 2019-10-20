@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProvenanceCsv, decimateGapAware, minMaxBucketDecimate } from "./decimate";
+import { validateDslSyntax } from "./dsl";
 import type { AnnualObservation, SeriesQueryResponse } from "./types";
 
 describe("decimateGapAware", () => {
@@ -68,5 +69,12 @@ describe("decimateGapAware", () => {
     const csv = buildProvenanceCsv([resp], "abc123");
     expect(csv).toContain("# lexicon_sha256=abc123");
     expect(csv).toContain("colour,colour,eng-gb-2020");
+  });
+
+  it("validates Ngram composition DSL parentheses and brackets", () => {
+    expect(validateDslSyntax("(color + colour)").valid).toBe(true);
+    expect(validateDslSyntax("([nursery school] / kindergarten)").valid).toBe(true);
+    expect(validateDslSyntax("(color + colour").valid).toBe(false);
+    expect(validateDslSyntax("[unclosed").valid).toBe(false);
   });
 });

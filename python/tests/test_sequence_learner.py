@@ -19,6 +19,11 @@ from wordstrata_lab.models_sparse import (
     empirical_bayes_shrinkage,
     fit_hurdle_poisson_offset,
 )
+from wordstrata_lab.sequence_transformer import (
+    CausalGatedSequenceEncoder,
+    compute_split_conformal_intervals,
+    permutation_feature_importance,
+)
 
 
 def _make_synthetic_samples(n_terms: int = 40) -> list[SequenceSample]:
@@ -114,3 +119,23 @@ def test_hurdle_eb_shrinkage_and_multiwindow() -> None:
 
     slopes = compare_window_lengths(years, np.exp(0.02 * (years - 1950)), np.ones(len(years), dtype=bool))
     assert set(slopes.keys()) == {5, 10, 20, 40}
+
+
+def test_causal_gated_encoder_bptt_and_conformal() -> None:
+    samples = _make_synthetic_samples(25)
+    X_seq = np.stack([s.seq_features for s in samples[:80]], axis=0)
+    y_c = np.array([s.label_growth for s in samples[:80]], dtype=np.float64)
+    y_r = np.array([s.target_delta_log_ppm for s in samples[:80]], dtype=np.float64)
+
+    enc = CausalGatedSequenceEncoder(in_channels=5, conv_channels=8, hidden_dim=12, seed=101)
+    l0, g0 = enc.train_epoch(X_seq, y_c, y_r, lr=3e-3, batch_size=16, seed=1)
+    l_end = l0
+    for ep in range(6):
+        l_end, _ = enc.train_epoch(X_seq, y_c, y_r, lr=3e-3, batch_size=16, seed=ep + 2)
+    assert g0 > 0.0
+    assert l_end <= l0 + 0.05
+
+    _, pred_r, _ = enc.forward_sequence(X_seq)
+    ci = compute_split_conformal_intervals(y_r[:40], pred_r[:40], y_r[40:], pred_r[40:], alpha=0.10)
+    assert ci.quantile_radius > 0.0
+    assert 0.5 <= ci.empirical_coverage <= 1.0

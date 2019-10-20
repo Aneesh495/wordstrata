@@ -6,6 +6,7 @@ import type {
   HealthResponse,
   LexiconSearchHit,
   MultiCorpusSeriesResult,
+  DslEvalResult,
   VariantPair,
   ZipfRankEntry,
 } from "./types";
@@ -52,5 +53,9 @@ export const api = {
     fetchJson<{ corpus: CorpusId; rows: ZipfRankEntry[] }>(
       `/api/v1/zipf?corpus=${encodeURIComponent(corpus)}&limit=${limit}`,
     ),
-  studies: () => fetchJson<{ studies: unknown[]; summary?: unknown }>("/api/v1/studies"),
+  studies: () => fetchJson<{ studies: unknown[]; [key: string]: unknown }>("/api/v1/studies"),
+  compose: (expr: string, corpus: CorpusId, start: number, end: number) =>
+    fetchJson<DslEvalResult>(
+      `/api/v1/compose?expr=${encodeURIComponent(expr)}&corpus=${encodeURIComponent(corpus)}&start=${start}&end=${end}`,
+    ),
 };

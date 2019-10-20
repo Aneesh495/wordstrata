@@ -152,3 +152,23 @@ export interface HealthResponse {
 }
 
 export type MetricMode = "ppm" | "raw_match" | "doc_rate_ppm" | "volume_count";
+
+export interface CompositeYearPoint {
+  year: number;
+  status:
+    | { kind: "value"; value: number }
+    | { kind: "censored"; note: string }
+    | { kind: "unavailable"; reason: string };
+}
+
+export interface DslEvalResult {
+  expression: string;
+  normalized_ast: string;
+  default_corpus: CorpusId;
+  start_year: number;
+  end_year: number;
+  observed_years: number;
+  censored_years: number;
+  unavailable_years: number;
+  series: CompositeYearPoint[];
+}
