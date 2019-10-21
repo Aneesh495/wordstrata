@@ -46,17 +46,26 @@ pub struct CanonicalLexemeId(pub u32);
 
 /// Pinned corpus identifier across Google Books Ngram releases and independent references.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum CorpusId {
+    #[serde(rename = "eng-2020")]
     Eng2020,
+    #[serde(rename = "eng-us-2020")]
     EngUs2020,
+    #[serde(rename = "eng-gb-2020")]
     EngGb2020,
+    #[serde(rename = "eng-fiction-2020")]
     EngFiction2020,
+    #[serde(rename = "eng-1m-2009")]
     Eng1M2009,
+    #[serde(rename = "us-inaugural")]
     UsInaugural,
+    #[serde(rename = "us-state-union")]
     UsStateUnion,
+    #[serde(rename = "brown-1961")]
     Brown1961,
+    #[serde(rename = "openalex-en")]
     OpenAlexEn,
+    #[serde(rename = "synthetic-oracle")]
     SyntheticOracle,
 }
 
