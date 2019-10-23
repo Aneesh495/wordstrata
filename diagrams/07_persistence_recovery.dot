@@ -1,0 +1,15 @@
+digraph PersistenceRecovery {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 07 Binary Persistence, Checksums, and Recovery"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  hdr [label="52-Byte BinaryEnvelopeHeader\nmagic(8) | version(4) | flags(4) | sha256(32) | header_crc32(4)"];
+  dir [label="Sorted Partition Directory\n(lexeme_id, pos_code, case_exact, offset, len, entry_crc32)"];
+  blob [label="Delta-Varint Columnar Blob\n(centered year_0 + delta_y + match + volume)"];
+  mig [label="Schema Migration\n(migrate_partition_v1_to_v2 atomic .tmp -> rename)"];
+  crash [label="Interrupted Stream Recovery\n(--resume reads checkpoint.json, attaches prior runs)"];
+
+  hdr -> dir -> blob;
+  dir -> mig;
+  crash -> hdr [style=dashed];
+}

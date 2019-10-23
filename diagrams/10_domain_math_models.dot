@@ -1,0 +1,14 @@
+digraph DomainMath {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 10 Statistical Count and Change-Point Models"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  exp [label="totalcounts Exposure Offset\nlog(E_t / 10^6)"];
+  nb2 [label="Censored NB2 Likelihood\nObserved: log P(Y=y_t)\nCensored: log P(Y<=40)"];
+  hurdle [label="Hurdle Poisson\n(Raw-Enumerated Corpora Only)"];
+  cp [label="BIC Binary Segmentation\n+ Parametric Bootstrap IQR"];
+  eb [label="Empirical Bayes Shrinkage\n+ Benjamini-Hochberg FDR"];
+
+  exp -> { nb2 hurdle cp };
+  nb2 -> eb;
+}

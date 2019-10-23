@@ -1,0 +1,14 @@
+digraph LexicalAmbiguity {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 08 Lexical Ambiguity and Reversible Normalization"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  raw [label="Raw Token\n(e.g. cafe\\u0301's_NOUN, beft)"];
+  id [label="RawSurfaceId (FNV-1a 64)\nReversibleSurfaceMap"];
+  pos [label="POS Splitter\n(Untagged vs _NOUN/_VERB)\nNEVER summed together", fillcolor="#fee2e2"];
+  norm [label="NFC/NFKC + Smart Quotes +\nHyphen/Space + Case Fold"];
+  fam [label="Lexeme Family Graph\n(WordNet .exc + SCOWL US/GB)"];
+
+  raw -> id;
+  raw -> pos -> norm -> fam;
+}

@@ -1,0 +1,13 @@
+digraph EvidenceLineage {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 11 Evidence Lineage and Independent Verifier"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  src [label="Git Commit SHA +\nSOURCE_INPUTS.json"];
+  data [label="DATASETS.json +\nprobe_export.csv"];
+  st [label="studies_summary.json +\nTHESIS.md + STUDY_01..12"];
+  man [label="MANIFEST.json\n(SHA-256 + replay_probes)"];
+  ver [label="verifier.py\n(Independent PPM Recompute +\nRust Replay + 6 Neg Controls)", fillcolor="#fee2e2"];
+
+  { src data st } -> man -> ver;
+}

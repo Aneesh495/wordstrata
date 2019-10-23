@@ -1,0 +1,16 @@
+digraph BoundedConcurrency {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 05 Bounded Ingestion and Spill Concurrency"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  sched [label="Shard Batch Scheduler\n(chunks of 3 parallel HTTP streams)"];
+  w0 [label="Worker 0\n(400k record buffer)"];
+  w1 [label="Worker 1\n(400k record buffer)"];
+  w2 [label="Worker 2\n(400k record buffer)"];
+  cap [label="Spill Budget Guard\n(<= 800MB/worker, < 5GB total)"];
+  ckpt [label="Atomic checkpoint.json\n(completed_shards + run_paths)"];
+  merge [label="Final K-Way BinaryHeap Merge\n(streaming 1 key at a time)"];
+
+  sched -> { w0 w1 w2 };
+  { w0 w1 w2 } -> cap -> ckpt -> merge;
+}

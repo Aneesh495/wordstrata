@@ -1,0 +1,31 @@
+digraph Ownership {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 03 Ownership and Trust Boundaries"];
+  node [shape=box, style="rounded,filled", color="#244366", fillcolor="#f8fafc", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75, fontname="Helvetica", fontsize=10];
+
+  subgraph cluster_rust {
+    label="Native Engine Boundary (Immutable Checksummed Artifacts)";
+    color="#1b4d7e";
+    wslx [label="lexicon.wslx\n(SHA-256 + CRC32)"];
+    wsi [label="corpus.wsi + part_*.wsp\n(locked to lexicon_sha256)"];
+    wslx -> wsi [label="hash binding"];
+  }
+
+  subgraph cluster_ml {
+    label="Modeling & Study Boundary (Read-Only Engine Consumer)";
+    color="#b45309";
+    models [label="Count & Sequence Models\n(train <=1975, val 1976-89)"];
+    studies [label="12 Studies & Thesis\n(run_id + commit bound)"];
+    models -> studies;
+  }
+
+  subgraph cluster_ver {
+    label="Decoupled Verification Boundary";
+    color="#b91c1c";
+    ver [label="verifier.py\n(recomputes ppm, checks splits,\nreplays binary, runs 6 negative controls)"];
+  }
+
+  wsi -> models;
+  studies -> ver [label="MANIFEST.json"];
+  wsi -> ver [label="direct CLI replay", style=dashed];
+}

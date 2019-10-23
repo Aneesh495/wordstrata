@@ -1,0 +1,15 @@
+digraph TimeSplitML {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 09 Temporal and Lexeme-Family Split Isolation"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  tr [label="Training Split\nhorizon <= 1975\nfamily_id % 10 < 8\n(Fit Scaler & AdamW)", fillcolor="#dcfce7"];
+  va [label="Validation Split\n1976 <= horizon <= 1989\nfamily_id % 10 < 8\n(Fit Platt Calibration)"];
+  th [label="Temporal Holdout\nhorizon >= 1990\nfamily_id % 10 < 8\n(Frozen Test Eval)", fillcolor="#fef3c7"];
+  fh [label="Family Holdout\nfamily_id % 10 >= 8\nAll Years\n(Zero Inflection/Variant Overlap)", fillcolor="#fee2e2"];
+  xfer [label="Cross-Corpus Transfer\neng-us-2020 -> eng-gb-2020"];
+
+  tr -> va -> th;
+  tr -> fh [style=dashed, label="disjoint families"];
+  tr -> xfer [style=dashed];
+}
