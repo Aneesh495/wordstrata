@@ -1,0 +1,20 @@
+digraph Components {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 02 Workspace Component Dependencies"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  core [label="crates/ws-core\n(types, normalize, units, DSL, rules)"];
+  lex [label="crates/ws-lexicon\n(WordNet, SCOWL, TermTrie, .wslx)"];
+  ing [label="crates/ws-ingest\n(HTTP stream, k-way merge, tokenizer)"];
+  idx [label="crates/ws-index\n(delta-varint .wsp, LRU cache, DSL eval)"];
+  cli [label="crates/ws-cli\n(CLI + axum HTTP server)"];
+  py [label="python/wordstrata_lab\n(NB2, Hurdle, BPTT/MLP, Studies, Verifier)"];
+  web [label="web/src\n(React/TS gap-aware charts, DSL lab)"];
+
+  core -> { lex ing idx cli };
+  lex -> { ing idx cli };
+  ing -> { idx cli };
+  idx -> cli;
+  cli -> py [label="subprocess bridge"];
+  cli -> web [label="HTTP REST API"];
+}

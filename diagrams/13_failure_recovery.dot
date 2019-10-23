@@ -1,0 +1,16 @@
+digraph FailureRecovery {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 13 Failure Modes, Budget Guards, and Recovery"];
+  node [shape=box, style="rounded,filled", color="#b91c1c", fillcolor="#fef2f2", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  f1 [label="HTTP Stream Drop /\nBad Magic"];
+  f2 [label="Spill > Cap\n(>5 GB budget)"];
+  f3 [label="Bitflip in .wsp\n/ .wslx Payload"];
+  r1 [label="Exponential Retry +\n--resume checkpoint.json", fillcolor="#dcfce7", color="#15803d"];
+  r2 [label="StorageBudgetExceeded\nClean Abort + Preserved Runs", fillcolor="#dcfce7", color="#15803d"];
+  r3 [label="CRC32 / SHA-256\nChecksumMismatch Rejection", fillcolor="#dcfce7", color="#15803d"];
+
+  f1 -> r1;
+  f2 -> r2;
+  f3 -> r3;
+}

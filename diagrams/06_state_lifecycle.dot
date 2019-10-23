@@ -1,0 +1,16 @@
+digraph StateLifecycle {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 06 Query Observation Status Algebra"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75, fontname="Helvetica", fontsize=10];
+
+  query [label="Query Cell\n(Term, Corpus, View, Year)"];
+  unavail [label="Unavailable\n(OutOfLexicon / YearOutsideSpan /\nPartitionNotIngested / OrderUnsupported)", fillcolor="#f1f5f9"];
+  obs [label="Observed\n(match_count, volume_count,\nppm, doc_rate_ppm)", fillcolor="#dcfce7"];
+  cens [label="CensoredBelowThreshold\n(upper_bound <= 40 corpus total;\nNEVER zero-filled)", fillcolor="#fef3c7"];
+  mzero [label="MeasurableZero\n(raw-enumerated corpus only:\n0 matches across total_tokens)", fillcolor="#e2e8f0"];
+
+  query -> unavail [label="order/partition/denom\nmissing or OOL"];
+  query -> obs [label="row present"];
+  query -> cens [label="row absent & corpus\nhas >40 export floor"];
+  query -> mzero [label="row absent & corpus\nis raw-enumerated"];
+}

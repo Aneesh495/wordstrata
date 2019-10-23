@@ -1,0 +1,13 @@
+digraph DeploymentTesting {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 12 Verification Tiers and CI/Release Pipeline"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  ci [label="GitHub Actions CI\n(cargo test, pytest, vitest, prose_lint)"];
+  ui [label="Playwright Headless Chromium\n(1280x800 & 390x844, live axum API)"];
+  acc [label="make acceptance PROFILE=full\n(noncolliding RUN_ID bundle)"];
+  ver [label="make verify\n(decoupled verifier + 6 negative controls)"];
+  rel [label="make release\n(manifest + checksummed tarball)"];
+
+  ci -> ui -> acc -> ver -> rel;
+}

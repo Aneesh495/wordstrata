@@ -1,0 +1,16 @@
+digraph DataPath {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 04 End-to-End Bounded Data Path"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75];
+
+  n0 [label="HTTP/2 Gzip Shard\n(20200217 *.gz)"];
+  n1 [label="HashingReader\n(4 MiB chunk SHA-256)"];
+  n2 [label="MultiGzDecoder +\nparse_v3_line"];
+  n3 [label="Lexicon Trie Match\n(pos + case flags)"];
+  n4 [label="RunMerger Spill\n(32B fixed records)"];
+  n5 [label="K-Way Merge ->\n64 .wsp Shards"];
+  n6 [label="WordstrataEngine\n(LRU Cache + Denominators)"];
+  n7 [label="Gap-Aware SVG Chart\n& Provenance CSV"];
+
+  n0 -> n1 -> n2 -> n3 -> n4 -> n5 -> n6 -> n7;
+}

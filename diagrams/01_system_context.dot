@@ -1,0 +1,22 @@
+digraph SystemContext {
+  graph [rankdir=LR, bgcolor="white", pad=0.25, fontname="Helvetica", labelloc=t, fontsize=15, label="Wordstrata | 01 System Context"];
+  node [shape=box, style="rounded,filled", color="#1b4d7e", fillcolor="#edf4fb", fontname="Helvetica", fontsize=11];
+  edge [color="#475569", arrowsize=0.75, fontname="Helvetica", fontsize=10];
+
+  wn [label="Princeton WordNet 3.1\n(147k+ lemmas, domains)"];
+  scowl [label="SCOWL 2020.12.07\n(tiers, US/GB variants)"];
+  gb [label="Google Books Ngram v3\n(20200217: eng, us, gb, fiction)"];
+  ref [label="Reference Corpora\n(OpenAlex CC0, US Gov, Brown)"];
+
+  engine [label="Wordstrata Rust Engine\n(ws-lexicon, ws-ingest, ws-index, ws-cli)", fillcolor="#dbeafe", penwidth=1.6];
+  lab [label="Python Modeling Lab\n(NB2 Censored, 3-Seed Learner, Studies)", fillcolor="#fef3c7"];
+  atlas [label="TypeScript Lexical Atlas\n(Gap-Aware Charts, DSL, Exports)", fillcolor="#dcfce7"];
+  ver [label="Independent Semantic Verifier\n(Replay + 6 Negative Controls)", fillcolor="#fee2e2"];
+
+  { wn scowl } -> engine [label="harmonize"];
+  { gb ref } -> engine [label="stream + tokenize"];
+  engine -> atlas [label="/api/v1/* JSON + CSV"];
+  engine -> lab [label="CLI exports"];
+  lab -> ver [label="evidence bundle"];
+  engine -> ver [label="bounded replay", style=dashed];
+}
