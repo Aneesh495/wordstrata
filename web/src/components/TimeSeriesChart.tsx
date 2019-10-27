@@ -176,8 +176,9 @@ export const TimeSeriesChart: React.FC<Props> = ({
 
         {/* Historical Event annotations */}
         {showEvents &&
-          EVENTS.filter((ev) => ev.year >= startYear && ev.year <= endYear).map((ev) => {
+          EVENTS.filter((ev) => ev.year >= startYear && ev.year <= endYear).map((ev, eIdx) => {
             const x = xScale(ev.year);
+            const labelY = eIdx % 2 === 0 ? pad.top + 12 : pad.top + 26;
             return (
               <g key={ev.year}>
                 <line
@@ -188,7 +189,7 @@ export const TimeSeriesChart: React.FC<Props> = ({
                   stroke="#94a3b8"
                   strokeDasharray="4 4"
                 />
-                <text x={x + 4} y={pad.top + 12} className="event-label">
+                <text x={x + 4} y={labelY} className="event-label">
                   {ev.label}
                 </text>
               </g>

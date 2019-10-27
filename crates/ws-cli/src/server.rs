@@ -340,7 +340,13 @@ async fn get_zipf(
 
 async fn get_studies(State(st): State<AppState>) -> Json<serde_json::Value> {
     let candidates = [
+        std::path::PathBuf::from("evidence/runs/latest/studies_summary.json"),
         std::path::PathBuf::from("evidence/studies/studies_summary.json"),
+        st.reference_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or(&st.reference_dir)
+            .join("evidence/runs/latest/studies_summary.json"),
         st.reference_dir
             .parent()
             .and_then(|p| p.parent())
