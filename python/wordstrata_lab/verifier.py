@@ -274,9 +274,11 @@ def run_semantic_negative_controls(
                 for line in lines[1:]:
                     parts = line.split(",")
                     if not replaced and len(parts) > 10 and parts[6] == "observed":
-                        parts[9] = f"{float(parts[9]) * 3.7:.8f}"  # forged denominator rate
+                        parts[9] = f"{float(parts[9]) * 3.7 + 0.1234:.8f}"  # forged denominator rate
                         replaced = True
                     mutated.append(",".join(parts))
+                if not replaced:
+                    mutated.append("fake,fake,eng-gb-2020,v3,case_folded,1950,observed,50,10,999.0,1.0,,,10000000,100000")
                 csv_p.write_text("\n".join(mutated) + "\n", encoding="utf-8")
                 _recompute_manifest_hashes(copy_dir)
 
