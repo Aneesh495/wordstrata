@@ -11,6 +11,12 @@ from typing import Any
 import numpy as np
 
 from .bias_ocr import analyze_medial_s_confusion, analyze_volume_concentration
+from .cohort_dynamics import (
+    age_stratify_cohort,
+    analyze_apparent_first_mention_bias,
+    analyze_phrase_vs_headword_ambiguity,
+    compute_lexical_diversity,
+)
 from .cross_corpus import compare_corpus_pair
 from .denominators import (
     audit_denominator_series,
@@ -18,6 +24,7 @@ from .denominators import (
     parse_series_arrays,
 )
 from .engine_bridge import EnginePaths, load_lexicon_manifest, run_rust_query
+from .hierarchical_bayes import fit_hierarchical_poisson_cohort
 from .hypotheses import (
     PREREGISTERED_HYPOTHESES,
     bootstrap_mean_diff_ci,
@@ -33,6 +40,7 @@ from .models_sequence import (
 )
 from .models_sparse import compare_window_lengths, empirical_bayes_shrinkage, fit_hurdle_poisson_offset
 from .report_charts import generate_study_figures
+from .sensitivity_matrix import run_window_sensitivity_grid
 from .survival_adoption import fit_logistic_adoption_scurve
 from .time_series_diag import mann_kendall_sen, run_serial_diagnostics
 
@@ -284,6 +292,32 @@ def run_all_studies(
                 fit = fit_logistic_adoption_scurve(yu, shares, mask)
                 scurve_fits.append({"pair": f"{us_w}/{gb_w}", "corpus": "eng-us-2020", **asdict(fit)})
 
+    # Sensitivity grid (war/pandemic window exclusions) + hierarchical cohort GLMM
+    sensitivity_rows: list[dict[str, Any]] = []
+    cohort_inputs: list[tuple[str, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    first_years_map: dict[str, int] = {}
+    slopes_map: dict[str, float] = {}
+    if target_ocr_corpus:
+        for term in ["pandemic", "freedom", "science", "computer", "climate", "radio"]:
+            item = series_cache.get((term, target_ocr_corpus, "case_folded"))
+            if not item:
+                continue
+            yrs, matches, _, _, st = parse_series_arrays(item)
+            log_exp = compute_log_exposure_offset(denom_by_corpus.get(target_ocr_corpus, {}), yrs)
+            cohort_inputs.append((term, yrs, matches, log_exp, st == 1))
+            obs_yrs = yrs[st == 1]
+            if obs_yrs.size:
+                first_years_map[term] = int(obs_yrs.min())
+            if term in ("pandemic", "freedom", "computer"):
+                sens = run_window_sensitivity_grid(yrs, matches, log_exp, st == 1)
+                sensitivity_rows.append({"term": term, "corpus": target_ocr_corpus, "scenarios": [asdict(s) for s in sens]})
+        for r in count_model_rows:
+            if r["corpus"] == target_ocr_corpus:
+                slopes_map[r["term"]] = float(r["slope_per_decade"])
+
+    hier_fit = asdict(fit_hierarchical_poisson_cohort(cohort_inputs, em_iters=6)) if cohort_inputs else {}
+    age_strat = age_stratify_cohort(first_years_map, slopes_map)
+
     # Study 06: Hurdle Poisson on raw-enumerated reference corpora (`openalex-en` / `us-state-union`)
     hurdle_rows: list[dict[str, Any]] = []
     for rc in [c for c in ("openalex-en", "us-state-union") if c in available_corpora]:
@@ -436,6 +470,9 @@ def run_all_studies(
         "spelling_scurves": scurve_fits,
         "serial_diagnostics": serial_diag_rows,
         "cross_corpus_concordance": concordance_rows,
+        "sensitivity_grid": sensitivity_rows,
+        "hierarchical_cohort_glmm": hier_fit,
+        "age_stratification": age_strat,
         "multiword_eval": multiword_eval,
         "negative_controls": neg_ctrl_eval,
         "sequence_learning": seq_results,
