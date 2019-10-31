@@ -229,8 +229,8 @@ fn stream_one_corpus(
                     std::process::id()
                 ));
                 let mut merger = RunMerger::new(ExternalSorterConfig {
-                    max_in_memory_records: 400_000,
-                    max_spill_bytes: 800_000_000,
+                    max_in_memory_records: 600_000,
+                    max_spill_bytes: 1_800_000_000,
                     spill_dir: worker_dir,
                 })?;
                 let stats = stream_gzip_shard(
@@ -251,6 +251,15 @@ fn stream_one_corpus(
             ckpt.shard_stats.push(stats);
             ckpt.run_paths.extend(runs);
             processed_this_invocation += 1;
+        }
+        if ckpt.run_paths.len() > 8 {
+            let compact_path = RunMerger::compact_runs(
+                std::mem::take(&mut ckpt.run_paths),
+                &corpus_spill_dir,
+                &format!("s{}", ckpt.completed_shards.len()),
+                2_500_000_000,
+            )?;
+            ckpt.run_paths = vec![compact_path];
         }
         fs::write(&ckpt_path, serde_json::to_vec_pretty(&ckpt)?)?;
 
