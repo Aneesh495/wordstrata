@@ -16,6 +16,7 @@ crc32fast = { workspace = true }
 reqwest = { workspace = true }
 rayon = { workspace = true }
 zip = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 tar = { workspace = true }

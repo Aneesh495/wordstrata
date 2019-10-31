@@ -160,7 +160,23 @@ impl RunMerger {
             return Ok(());
         }
         self.buffer.sort_unstable_by_key(|r| r.sort_key());
-        let run_bytes = (self.buffer.len() as u64) * (SpillRecord::SIZE as u64);
+
+        // Coalesce identical `(lexeme_id, pos_code, case_exact, year)` keys before encoding.
+        let mut coalesced: Vec<u8> = Vec::with_capacity(self.buffer.len() * SpillRecord::SIZE);
+        let mut cur = self.buffer[0];
+        for &rec in &self.buffer[1..] {
+            if rec.sort_key() == cur.sort_key() {
+                cur.match_count = cur.match_count.saturating_add(rec.match_count);
+                cur.volume_count = cur.volume_count.saturating_add(rec.volume_count);
+            } else {
+                coalesced.extend_from_slice(&cur.encode());
+                cur = rec;
+            }
+        }
+        coalesced.extend_from_slice(&cur.encode());
+
+        let compressed = zstd::stream::encode_all(coalesced.as_slice(), 1)?;
+        let run_bytes = compressed.len() as u64;
         if self.spilled_bytes + run_bytes > self.cfg.max_spill_bytes {
             return Err(WordstrataError::StorageBudgetExceeded {
                 used_bytes: self.spilled_bytes + run_bytes,
@@ -170,26 +186,56 @@ impl RunMerger {
         let mut path = self
             .cfg
             .spill_dir
-            .join(format!("run_{:05}_{}.bin", self.run_paths.len(), std::process::id()));
+            .join(format!("run_{:05}_{}.bin.zst", self.run_paths.len(), std::process::id()));
         let mut bump = 0u32;
         while path.exists() {
             bump += 1;
             path = self.cfg.spill_dir.join(format!(
-                "run_{:05}_{}_{}.bin",
+                "run_{:05}_{}_{}.bin.zst",
                 self.run_paths.len(),
                 std::process::id(),
                 bump
             ));
         }
-        let mut w = BufWriter::new(File::create(&path)?);
-        for rec in &self.buffer {
-            w.write_all(&rec.encode())?;
-        }
-        w.flush()?;
+        fs::write(&path, &compressed)?;
         self.buffer.clear();
         self.run_paths.push(path);
         self.spilled_bytes += run_bytes;
         Ok(())
+    }
+
+    /// Compacts multiple existing run files into a single coalesced zstd-compressed run file
+    /// and deletes the superseded input runs to bound peak temporary spill footprint.
+    pub fn compact_runs(
+        runs: Vec<PathBuf>,
+        spill_dir: &Path,
+        tag: &str,
+        max_spill_bytes: u64,
+    ) -> Result<PathBuf> {
+        let mut merger = Self::new(ExternalSorterConfig {
+            max_in_memory_records: 600_000,
+            max_spill_bytes,
+            spill_dir: spill_dir.to_path_buf(),
+        })?;
+        merger.attach_existing_runs(runs)?;
+        let out_path = spill_dir.join(format!("compact_{tag}_{}.bin.zst", std::process::id()));
+        let out_file = File::create(&out_path)?;
+        let mut enc = zstd::stream::write::Encoder::new(BufWriter::new(out_file), 1)?;
+        merger.merge_into(|entry| {
+            let rec = SpillRecord {
+                lexeme_id: entry.lexeme_id,
+                pos_code: entry.pos_code,
+                case_exact: entry.case_exact,
+                year: entry.year,
+                match_count: entry.match_count,
+                volume_count: entry.volume_count,
+                raw_surface_id: 0,
+            };
+            enc.write_all(&rec.encode())?;
+            Ok(())
+        })?;
+        enc.finish()?;
+        Ok(out_path)
     }
 
     /// Performs deterministic k-way merge across all spilled runs plus any unspilled in-memory
@@ -214,11 +260,17 @@ impl RunMerger {
         }
 
         self.flush_run()?;
-        let mut readers: Vec<BufReader<File>> = Vec::with_capacity(self.run_paths.len());
+        let mut readers: Vec<BufReader<Box<dyn Read>>> = Vec::with_capacity(self.run_paths.len());
         let mut heap: BinaryHeap<HeapItem> = BinaryHeap::new();
 
         for (idx, p) in self.run_paths.iter().enumerate() {
-            let mut r = BufReader::new(File::open(p)?);
+            let f = BufReader::new(File::open(p)?);
+            let inner: Box<dyn Read> = if p.extension().and_then(|s| s.to_str()) == Some("zst") {
+                Box::new(zstd::stream::read::Decoder::new(f)?)
+            } else {
+                Box::new(f)
+            };
+            let mut r = BufReader::new(inner);
             if let Some(rec) = read_next_record(&mut r)? {
                 heap.push(HeapItem { rec, run_idx: idx });
             }
