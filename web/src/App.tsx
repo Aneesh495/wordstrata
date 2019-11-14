@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
+import { DiagnosticsBar } from "./components/DiagnosticsBar";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
+import { PosComparisonPanel } from "./components/PosComparisonPanel";
 import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
 import { SpellingNetworkPanel } from "./components/SpellingNetworkPanel";
 import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
@@ -432,7 +435,26 @@ export const App: React.FC = () => {
         endYear={endYear}
       />
 
+      <div className="split-panels">
+        <PosComparisonPanel
+          term={term}
+          corpus={primaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+        />
+        <CohortSurvivalPanel seriesResult={queryData?.results[0]} />
+      </div>
+
       <StudyExplorerPanel />
+
+      <DiagnosticsBar
+        queryData={queryData}
+        corporaList={corporaList}
+        onStepYearWindow={(delta) => {
+          setStartYear((s) => Math.max(1500, Math.min(2000, s + delta)));
+          setEndYear((e) => Math.max(1550, Math.min(2024, e + delta)));
+        }}
+      />
     </div>
   );
 };
