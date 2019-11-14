@@ -1,0 +1,223 @@
+import type { AnnualObservation, SeriesQueryResponse } from "./types";
+
+export interface EraBucketSummary {
+  eraLabel: string;
+  startYear: number;
+  endYear: number;
+  observedYears: number;
+  censoredYears: number;
+  unavailableYears: number;
+  meanPpm: number | null;
+  medianPpm: number | null;
+  peakPpm: number | null;
+  peakYear: number | null;
+}
+
+export interface SenTrendSummary {
+  slopePpmPerDecade: number;
+  interceptAtStart: number;
+  mannKendallTau: number;
+  zScore: number;
+  nObserved: number;
+}
+
+export interface RollingEnvelopePoint {
+  year: number;
+  median: number;
+  q25: number;
+  q75: number;
+}
+
+const DEFAULT_ERAS: Array<{ label: string; start: number; end: number }> = [
+  { label: "Early Print (1800-1859)", start: 1800, end: 1859 },
+  { label: "Industrial (1860-1919)", start: 1860, end: 1919 },
+  { label: "Mid-Century (1920-1969)", start: 1920, end: 1969 },
+  { label: "Contemporary (1970-2019)", start: 1970, end: 2019 },
+];
+
+export function extractObservedPairs(series: AnnualObservation[]): Array<{ year: number; ppm: number }> {
+  const out: Array<{ year: number; ppm: number }> = [];
+  for (const row of series) {
+    if (row.status.status === "observed") {
+      out.push({ year: row.year, ppm: row.status.ppm });
+    } else if (row.status.status === "measurable_zero") {
+      out.push({ year: row.year, ppm: 0.0 });
+    }
+  }
+  out.sort((a, b) => a.year - b.year);
+  return out;
+}
+
+function quantileSorted(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0];
+  const pos = q * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  const frac = pos - lo;
+  return sorted[lo] * (1 - frac) + sorted[hi] * frac;
+}
+
+/**
+ * Computes exact Theil-Sen median slope per decade and Mann-Kendall S-statistic Z
+ * across strictly observed (never zero-filled censored) annual observations.
+ */
+export function computeSenTrend(series: AnnualObservation[]): SenTrendSummary | null {
+  const pts = extractObservedPairs(series);
+  const n = pts.length;
+  if (n < 4) return null;
+
+  const slopes: number[] = [];
+  let concordant = 0;
+  let discordant = 0;
+
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      const dt = pts[j].year - pts[i].year;
+      if (dt <= 0) continue;
+      slopes.push(((pts[j].ppm - pts[i].ppm) / dt) * 10.0);
+      if (pts[j].ppm > pts[i].ppm) concordant += 1;
+      else if (pts[j].ppm < pts[i].ppm) discordant += 1;
+    }
+  }
+  if (slopes.length === 0) return null;
+  slopes.sort((a, b) => a - b);
+  const slopeDec = quantileSorted(slopes, 0.5);
+
+  const sStat = concordant - discordant;
+  const denomPairs = (n * (n - 1)) / 2;
+  const varS = (n * (n - 1) * (2 * n + 5)) / 18;
+  let z = 0;
+  if (varS > 0) {
+    if (sStat > 0) z = (sStat - 1) / Math.sqrt(varS);
+    else if (sStat < 0) z = (sStat + 1) / Math.sqrt(varS);
+  }
+  const medYear = pts[Math.floor(n / 2)].year;
+  const medVal = quantileSorted([...pts.map((p) => p.ppm)].sort((a, b) => a - b), 0.5);
+  const intercept = medVal - (slopeDec / 10.0) * (medYear - pts[0].year);
+
+  return {
+    slopePpmPerDecade: Number(slopeDec.toFixed(5)),
+    interceptAtStart: Number(intercept.toFixed(5)),
+    mannKendallTau: Number((sStat / denomPairs).toFixed(4)),
+    zScore: Number(z.toFixed(4)),
+    nObserved: n,
+  };
+}
+
+/**
+ * Computes rolling centered Q25 / Median / Q75 envelope strictly over observed points
+ * in `[year - halfWindow, year + halfWindow]`. Does not interpolate across missing gaps.
+ */
+export function computeRollingIqrEnvelope(
+  series: AnnualObservation[],
+  halfWindowYears = 4,
+): RollingEnvelopePoint[] {
+  const byYear = new Map<number, number>();
+  for (const obs of series) {
+    if (obs.status.status === "observed") byYear.set(obs.year, obs.status.ppm);
+    else if (obs.status.status === "measurable_zero") byYear.set(obs.year, 0);
+  }
+  const out: RollingEnvelopePoint[] = [];
+  const sortedYears = [...byYear.keys()].sort((a, b) => a - b);
+  for (const yr of sortedYears) {
+    const vals: number[] = [];
+    for (let y = yr - halfWindowYears; y <= yr + halfWindowYears; y += 1) {
+      const v = byYear.get(y);
+      if (v !== undefined) vals.push(v);
+    }
+    vals.sort((a, b) => a - b);
+    out.push({
+      year: yr,
+      q25: quantileSorted(vals, 0.25),
+      median: quantileSorted(vals, 0.5),
+      q75: quantileSorted(vals, 0.75),
+    });
+  }
+  return out;
+}
+
+/**
+ * Summarizes an annual series into fixed historical eras, keeping observed,
+ * censored, and unavailable year counts strictly segregated.
+ */
+export function summarizeByEra(
+  series: AnnualObservation[],
+  eras = DEFAULT_ERAS,
+): EraBucketSummary[] {
+  return eras.map((era) => {
+    const sub = series.filter((s) => s.year >= era.start && s.year <= era.end);
+    let obsCount = 0;
+    let censCount = 0;
+    let unavailCount = 0;
+    const ppms: number[] = [];
+    let peakPpm: number | null = null;
+    let peakYear: number | null = null;
+
+    for (const row of sub) {
+      if (row.status.status === "observed") {
+        obsCount += 1;
+        ppms.push(row.status.ppm);
+        if (peakPpm === null || row.status.ppm > peakPpm) {
+          peakPpm = row.status.ppm;
+          peakYear = row.year;
+        }
+      } else if (row.status.status === "measurable_zero") {
+        obsCount += 1;
+        ppms.push(0);
+      } else if (row.status.status === "censored_below_threshold") {
+        censCount += 1;
+      } else {
+        unavailCount += 1;
+      }
+    }
+    const sorted = [...ppms].sort((a, b) => a - b);
+    const meanPpm = ppms.length > 0 ? ppms.reduce((a, b) => a + b, 0) / ppms.length : null;
+    const medianPpm = sorted.length > 0 ? quantileSorted(sorted, 0.5) : null;
+    return {
+      eraLabel: era.label,
+      startYear: era.start,
+      endYear: era.end,
+      observedYears: obsCount,
+      censoredYears: censCount,
+      unavailableYears: unavailCount,
+      meanPpm,
+      medianPpm,
+      peakPpm,
+      peakYear,
+    };
+  });
+}
+
+export function estimateLag1Autocorr(series: AnnualObservation[]): number | null {
+  const pts = extractObservedPairs(series);
+  if (pts.length < 6) return null;
+  const pairs: Array<[number, number]> = [];
+  for (let i = 1; i < pts.length; i += 1) {
+    if (pts[i].year === pts[i - 1].year + 1) {
+      pairs.push([pts[i - 1].ppm, pts[i].ppm]);
+    }
+  }
+  if (pairs.length < 5) return null;
+  const xs = pairs.map((p) => p[0]);
+  const ys = pairs.map((p) => p[1]);
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  let num = 0;
+  let dx = 0;
+  let dy = 0;
+  for (let i = 0; i < pairs.length; i += 1) {
+    const ax = xs[i] - mx;
+    const ay = ys[i] - my;
+    num += ax * ay;
+    dx += ax * ax;
+    dy += ay * ay;
+  }
+  const den = Math.sqrt(dx * dy);
+  return den > 1e-12 ? Number((num / den).toFixed(4)) : 0;
+}
+
+export function totalQueryLatencyMicros(results: SeriesQueryResponse[]): number {
+  return results.reduce((acc, r) => acc + r.cost.elapsed_micros, 0);
+}
