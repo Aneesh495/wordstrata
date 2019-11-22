@@ -6,6 +6,7 @@ import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
 import { PosComparisonPanel } from "./components/PosComparisonPanel";
+import { ProvenanceComparePanel } from "./components/ProvenanceComparePanel";
 import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
 import { SpellingNetworkPanel } from "./components/SpellingNetworkPanel";
 import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
@@ -444,6 +445,8 @@ export const App: React.FC = () => {
         />
         <CohortSurvivalPanel seriesResult={queryData?.results[0]} />
       </div>
+
+      <ProvenanceComparePanel queryData={queryData} lexiconSha={lexiconSha} />
 
       <StudyExplorerPanel />
 
