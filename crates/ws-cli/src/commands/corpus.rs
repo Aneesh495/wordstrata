@@ -58,7 +58,7 @@ fn target_for(id: CorpusId) -> Option<CorpusTarget> {
             id,
             slug: "eng-fiction",
             version: "googlebooks-eng-fiction-20200217",
-            num_1gram_shards: 4,
+            num_1gram_shards: 1,
             num_2gram_shards: 0,
         }),
         _ => None,
