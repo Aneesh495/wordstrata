@@ -6,7 +6,10 @@ pub mod error;
 pub mod morphology;
 pub mod normalize;
 pub mod observability;
+pub mod ocr_confusables;
+pub mod provenance;
 pub mod query_dsl;
+pub mod stats_types;
 pub mod token_rules;
 pub mod types;
 pub mod units;
@@ -24,7 +27,18 @@ pub use normalize::{
     NormalizationReport, NormalizationStep, ReversibleSurfaceMap, ScriptProfile,
 };
 pub use observability::{resolve_annual_series, resolve_observation_status, SeriesCoverageSummary};
+pub use ocr_confusables::{
+    generate_ocr_candidates, normalized_damerau_similarity, score_ocr_risk, ConfusableRule,
+    OcrCandidate,
+};
+pub use provenance::{
+    build_provenance_certificate, combine_add, combine_diff, combine_ratio, AlgebraicValue,
+    QueryProvenanceCertificate,
+};
 pub use query_dsl::{parse_dsl_expr, view_for_dsl_term, BinaryOp, DslExpr, DslTermSpec};
+pub use stats_types::{
+    audit_benford_first_digits, empirical_quantile, BenfordAuditResult, OnlineMoments,
+};
 pub use token_rules::{
     expand_historical_variants, is_standard_abbreviation, modernize_archaic_orthography,
     ArchaicNormalizationResult, ArchaicRule,
