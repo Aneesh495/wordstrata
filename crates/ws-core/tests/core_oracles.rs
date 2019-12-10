@@ -251,3 +251,55 @@ fn dsl_parser_and_archaic_token_rules_oracle() {
     assert!(is_standard_abbreviation("e.g."));
     assert!(expand_historical_variants("upon").contains("vpon"));
 }
+
+#[test]
+fn ocr_confusables_provenance_and_stats_oracles() {
+    let cands = ws_core::generate_ocr_candidates("beft", 1);
+    assert!(cands.iter().any(|c| c.intended_form == "best"));
+    assert!(ws_core::score_ocr_risk("best", 1810) > ws_core::score_ocr_risk("best", 1980));
+    assert!(ws_core::normalized_damerau_similarity("colour", "color") > 0.75);
+
+    let obs = ws_core::AlgebraicValue::from_status(
+        &ObservationStatus::Observed {
+            match_count: 100,
+            volume_count: 10,
+            ppm: 12.0,
+            doc_rate_ppm: None,
+        },
+        true,
+    );
+    let cens = ws_core::AlgebraicValue::from_status(
+        &ObservationStatus::CensoredBelowThreshold {
+            upper_bound_corpus_total: 40,
+            upper_bound_ppm: Some(0.5),
+        },
+        true,
+    );
+    let sum_cell = ws_core::combine_add(&obs, &cens);
+    assert!(matches!(
+        sum_cell,
+        ws_core::AlgebraicValue::IntervalCensored { .. }
+    ));
+    let ratio_blocked = ws_core::combine_ratio(&obs, &cens);
+    assert!(matches!(
+        ratio_blocked,
+        ws_core::AlgebraicValue::Unavailable { .. }
+    ));
+    let cert = ws_core::build_provenance_certificate(
+        "color / colour",
+        &[CorpusId::Eng2020, CorpusId::EngUs2020],
+        "sha_test",
+        &[obs, cens, ratio_blocked],
+    );
+    assert!(cert.has_overlapping_corpora);
+    assert_eq!(cert.observed_year_count, 1);
+
+    let mut mom = ws_core::OnlineMoments::new();
+    for v in [2.0, 4.0, 6.0, 8.0, 10.0] {
+        mom.push(v);
+    }
+    assert!((mom.mean().unwrap() - 6.0).abs() < 1e-9);
+    assert!((ws_core::empirical_quantile(&[10.0, 2.0, 6.0], 0.5).unwrap() - 6.0).abs() < 1e-9);
+    let ben = ws_core::audit_benford_first_digits(&[12, 18, 25, 31, 49, 102, 155, 290, 810]);
+    assert_eq!(ben.total_counts_checked, 9);
+}
