@@ -1,16 +1,22 @@
 //! WordNet 3.1 and SCOWL 2020.12.07 lexicon parsers, harmonizer, compressed Term Trie,
 //! and checksummed binary `.wslx` snapshot storage.
 
+pub mod derivations;
 pub mod domains;
+pub mod flat_trie;
 pub mod radix_index;
 pub mod scowl;
 pub mod store;
 pub mod trie;
 pub mod wordnet;
 
+pub use derivations::{
+    analyze_derivation, build_derivational_clusters, DerivationalCluster, DerivationalRule,
+};
 pub use domains::{
     lex_filenum_name, parse_wordnet_domains_tar_gz, DomainCorpusSummary, LemmaDomainProfile,
 };
+pub use flat_trie::{FlatPrefixDirectory, FLAT_TRIE_MAGIC};
 pub use radix_index::{FrontCodedLexiconTable, InflectionReverseIndex};
 
 pub use scowl::{parse_scowl_tar_gz, ScowlRecord, ScowlSummary, VariantPair};

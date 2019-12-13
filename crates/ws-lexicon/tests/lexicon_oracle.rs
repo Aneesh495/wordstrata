@@ -133,4 +133,27 @@ fn wordnet_domains_and_front_coded_table_oracle() {
     let mut inv = InflectionReverseIndex::default();
     inv.insert("children", CanonicalLexemeId(10));
     assert_eq!(inv.lookup_roots("Children"), &[CanonicalLexemeId(10)]);
+
+    let deriv_items = vec![
+        ("modern".to_string(), CanonicalLexemeId(100)),
+        ("modernization".to_string(), CanonicalLexemeId(101)),
+        ("modernness".to_string(), CanonicalLexemeId(102)),
+        ("cybermodern".to_string(), CanonicalLexemeId(103)),
+        ("modernize".to_string(), CanonicalLexemeId(104)),
+    ];
+    let clusters = ws_lexicon::build_derivational_clusters(&deriv_items, 2);
+    assert!(clusters.iter().any(|c| c.root == "modern" || c.root == "modernize"));
+
+    let dir = ws_lexicon::FlatPrefixDirectory::build(&terms, 8);
+    assert_eq!(dir.get_exact("colour"), Some(CanonicalLexemeId(4)));
+    assert_eq!(dir.prefix_matches("alpha", 10).len(), 3);
+    let encoded = dir.to_bytes();
+    let decoded = ws_lexicon::FlatPrefixDirectory::from_bytes(&encoded).unwrap();
+    assert_eq!(decoded.get_exact("alphabetical"), Some(CanonicalLexemeId(2)));
+    let mut bad = encoded;
+    bad[14] ^= 0xFF;
+    assert!(matches!(
+        ws_lexicon::FlatPrefixDirectory::from_bytes(&bad),
+        Err(WordstrataError::ChecksumMismatch { .. })
+    ));
 }
