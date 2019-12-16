@@ -209,4 +209,21 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     let mut qa = CorpusQualityAudit::default();
     qa.observe_row(&r3);
     assert_eq!(qa.extreme_concentration_rows, 1);
+
+    let mut mg = ws_ingest::MisraGriesSketch::new(8);
+    mg.observe("zzyzx", 500);
+    mg.observe("neologism", 350);
+    for idx in 0..20 {
+        mg.observe(&format!("noise_{idx}"), 5);
+    }
+    let top = mg.top_k(2);
+    assert_eq!(top[0].surface, "zzyzx");
+    assert!(top[0].upper_bound_count >= top[0].lower_bound_count);
+
+    let mut man = ws_ingest::RangeResumeManifest::plan("https://example.org/shard.gz", 2500, 1024, Some("etag-1".into()));
+    assert_eq!(man.segments.len(), 3);
+    assert_eq!(man.range_header(1).as_deref(), Some("bytes=1024-2047"));
+    man.record_segment_bytes(0, &vec![7u8; 1024], Some("etag-1")).unwrap();
+    assert_eq!(man.pending_indices(), vec![1, 2]);
+    assert!(man.record_segment_bytes(1, &vec![7u8; 1024], Some("etag-wrong")).is_err());
 }
