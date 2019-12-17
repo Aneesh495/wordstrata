@@ -6,7 +6,10 @@ pub mod codec;
 pub mod composition_eval;
 pub mod corpus_meta;
 pub mod engine;
+pub mod era_matrix;
+pub mod inflection_detail;
 pub mod scalar_ref;
+pub mod wildcard;
 
 pub use builder::{build_corpus_index_from_merger, build_corpus_index_from_raw};
 pub use codec::{
@@ -24,4 +27,9 @@ pub use engine::{
     BatchQueryRequest, BatchQueryResponse, MultiCorpusSeriesResult, QueryCostMetrics,
     SeriesQueryRequest, SeriesQueryResponse, WordstrataEngine,
 };
+pub use era_matrix::{summarize_series_by_era, EraBucket, EraMatrixReport};
+pub use inflection_detail::{analyze_inflection_family, InflectionBreakdown, InflectionFormSummary};
 pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};
+pub use wildcard::{
+    query_wildcard_pattern, wildcard_matches, WildcardMatchRow, WildcardQueryResult,
+};

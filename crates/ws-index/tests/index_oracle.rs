@@ -344,5 +344,25 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
         CompositeCellStatus::Censored { .. }
     ));
 
+    // Era matrix aggregation + wildcard matching + inflection breakdown
+    let era_rep = ws_index::summarize_series_by_era(&res1);
+    assert_eq!(era_rep.eras.len(), 4);
+    assert_eq!(era_rep.eras[2].observed_years, 1);
+
+    assert!(ws_index::wildcard_matches("col*r", "colour"));
+    let wc = ws_index::query_wildcard_pattern(&engine, "colo*", CorpusId::EngUs2020, 1950, 1950, 10)
+        .unwrap();
+    assert!(wc.total_matched_mass >= 550);
+
+    let infl = ws_index::analyze_inflection_family(
+        &engine,
+        "color",
+        CorpusId::EngUs2020,
+        1950,
+        1950,
+    )
+    .unwrap();
+    assert!(infl.combined_family_matches >= 550);
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
