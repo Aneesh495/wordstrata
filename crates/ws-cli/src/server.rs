@@ -12,8 +12,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
-use ws_core::CorpusId;
-use ws_index::{evaluate_dsl_expression, BatchQueryRequest, WordstrataEngine};
+use ws_core::{audit_benford_first_digits, CorpusId};
+use ws_index::{
+    analyze_inflection_family, evaluate_dsl_expression, query_wildcard_pattern,
+    summarize_series_by_era, BatchQueryRequest, SeriesQueryRequest, WordstrataEngine,
+};
 
 #[derive(Clone)]
 struct AppState {
@@ -91,6 +94,46 @@ fn default_compose_corpus() -> String {
     "eng-gb-2020".to_string()
 }
 
+#[derive(Deserialize)]
+struct WildcardParams {
+    pattern: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+    #[serde(default = "default_wildcard_limit")]
+    limit: usize,
+}
+fn default_wildcard_limit() -> usize {
+    25
+}
+
+#[derive(Deserialize)]
+struct InflectionParams {
+    term: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+
+#[derive(Deserialize)]
+struct EraSummaryParams {
+    term: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus: String,
+    #[serde(default = "default_view")]
+    view: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
@@ -139,6 +182,10 @@ pub async fn serve(
         .route("/api/v1/batch", post(query_batch))
         .route("/api/v1/categories", get(get_categories))
         .route("/api/v1/zipf", get(get_zipf))
+        .route("/api/v1/wildcard", get(get_wildcard))
+        .route("/api/v1/inflections", get(get_inflections))
+        .route("/api/v1/era-summary", get(get_era_summary))
+        .route("/api/v1/audit", get(get_corpus_audit))
         .route("/api/v1/studies", get(get_studies))
         .with_state(state);
 
@@ -361,4 +408,70 @@ async fn get_studies(State(st): State<AppState>) -> Json<serde_json::Value> {
         }
     }
     Json(serde_json::json!({ "studies": [], "note": "run `make study` to populate studies_summary.json" }))
+}
+
+async fn get_wildcard(
+    State(st): State<AppState>,
+    Query(params): Query<WildcardParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let res = query_wildcard_pattern(
+        &st.engine,
+        &params.pattern,
+        cid,
+        params.start,
+        params.end,
+        params.limit,
+    )?;
+    Ok(Json(serde_json::to_value(res)?))
+}
+
+async fn get_inflections(
+    State(st): State<AppState>,
+    Query(params): Query<InflectionParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let res = analyze_inflection_family(&st.engine, &params.term, cid, params.start, params.end)?;
+    Ok(Json(serde_json::to_value(res)?))
+}
+
+async fn get_era_summary(
+    State(st): State<AppState>,
+    Query(params): Query<EraSummaryParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let view = parse_view(&params.view)?;
+    let resp = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term,
+        corpus: cid,
+        view,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let report = summarize_series_by_era(&resp);
+    Ok(Json(serde_json::to_value(report)?))
+}
+
+async fn get_corpus_audit(
+    State(st): State<AppState>,
+    Query(params): Query<CorpusParam>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let meta = st
+        .engine
+        .get_corpus_meta(cid)
+        .ok_or_else(|| anyhow::anyhow!("corpus not loaded: {cid}"))?;
+    let top_counts: Vec<u64> = meta
+        .zipf_top_terms
+        .iter()
+        .map(|z| z.total_match_count)
+        .collect();
+    let benford = audit_benford_first_digits(&top_counts);
+    Ok(Json(serde_json::json!({
+        "corpus": cid,
+        "distinct_series": meta.total_distinct_series,
+        "observations": meta.total_observations,
+        "benford_top_terms": benford,
+        "denominator_years": meta.denominators.len(),
+    })))
 }

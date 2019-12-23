@@ -132,6 +132,30 @@ enum Commands {
         #[arg(long, default_value_t = 2019)]
         end_year: i16,
     },
+    /// Query bounded wildcard patterns across lexicon and corpus frequencies
+    Wildcard {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        pattern: String,
+        #[arg(long, default_value = "eng-us-2020")]
+        corpus: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Run Benford first-digit integrity audit and era profile probe on an indexed corpus
+    AuditCorpus {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long, default_value = "eng-gb-2020")]
+        corpus: String,
+        #[arg(long, default_value = "freedom")]
+        probe_term: String,
+    },
     /// Serve HTTP JSON API and static TypeScript exploration atlas
     Serve {
         #[arg(long, default_value = "data/index")]
@@ -233,6 +257,19 @@ async fn main() -> Result<()> {
             start_year,
             end_year,
         } => commands::query_ops::run_eval_dsl(&index_dir, &expr, &corpus, start_year, end_year),
+        Commands::Wildcard {
+            index_dir,
+            pattern,
+            corpus,
+            start_year,
+            end_year,
+            limit,
+        } => commands::query_ops::run_wildcard(&index_dir, &pattern, &corpus, start_year, end_year, limit),
+        Commands::AuditCorpus {
+            index_dir,
+            corpus,
+            probe_term,
+        } => commands::query_ops::run_audit_corpus(&index_dir, &corpus, &probe_term),
         Commands::Serve {
             index_dir,
             reference_dir,

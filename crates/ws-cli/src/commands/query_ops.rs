@@ -2,10 +2,10 @@ use anyhow::{anyhow, Result};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
-use ws_core::{CorpusId, ObservationStatus, PosTag, QueryView};
+use ws_core::{audit_benford_first_digits, CorpusId, ObservationStatus, PosTag, QueryView};
 use ws_index::{
-    evaluate_dsl_expression, migrate_partition_v1_to_v2, BatchQueryRequest, SeriesQueryRequest,
-    WordstrataEngine,
+    evaluate_dsl_expression, migrate_partition_v1_to_v2, query_wildcard_pattern,
+    summarize_series_by_era, BatchQueryRequest, SeriesQueryRequest, WordstrataEngine,
 };
 
 pub fn parse_view(s: &str) -> Result<QueryView> {
@@ -309,5 +309,49 @@ pub fn run_eval_dsl(
     let cid = CorpusId::parse(corpus)?;
     let out = evaluate_dsl_expression(&engine, expr, cid, start_year, end_year)?;
     println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+pub fn run_wildcard(
+    index_dir: &Path,
+    pattern: &str,
+    corpus: &str,
+    start_year: i16,
+    end_year: i16,
+    limit: usize,
+) -> Result<()> {
+    let engine = WordstrataEngine::open(index_dir, 32 * 1024 * 1024)?;
+    let cid = CorpusId::parse(corpus)?;
+    let out = query_wildcard_pattern(&engine, pattern, cid, start_year, end_year, limit)?;
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+pub fn run_audit_corpus(index_dir: &Path, corpus: &str, probe_term: &str) -> Result<()> {
+    let engine = WordstrataEngine::open(index_dir, 32 * 1024 * 1024)?;
+    let cid = CorpusId::parse(corpus)?;
+    let meta = engine
+        .get_corpus_meta(cid)
+        .ok_or_else(|| anyhow!("corpus not loaded: {cid}"))?;
+    let counts: Vec<u64> = meta.zipf_top_terms.iter().map(|z| z.total_match_count).collect();
+    let benford = audit_benford_first_digits(&counts);
+    let resp = engine.query_series(&SeriesQueryRequest {
+        term: probe_term.to_string(),
+        corpus: cid,
+        view: QueryView::CaseFoldedSurface,
+        start_year: meta.min_year,
+        end_year: meta.max_year,
+    })?;
+    let era_rep = summarize_series_by_era(&resp);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "corpus": cid,
+            "distinct_series": meta.total_distinct_series,
+            "observations": meta.total_observations,
+            "benford_top_terms": benford,
+            "probe_era_summary": era_rep,
+        }))?
+    );
     Ok(())
 }
