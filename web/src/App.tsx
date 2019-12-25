@@ -4,6 +4,7 @@ import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
+import { InflectionFamilyPanel } from "./components/InflectionFamilyPanel";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
 import { PosComparisonPanel } from "./components/PosComparisonPanel";
 import { ProvenanceComparePanel } from "./components/ProvenanceComparePanel";
@@ -11,6 +12,7 @@ import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
 import { SpellingNetworkPanel } from "./components/SpellingNetworkPanel";
 import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
+import { WildcardExplorerPanel } from "./components/WildcardExplorerPanel";
 import { ZipfAndCategoryPanel } from "./components/ZipfAndCategoryPanel";
 import { buildProvenanceCsv } from "./decimate";
 import type {
@@ -447,6 +449,28 @@ export const App: React.FC = () => {
       </div>
 
       <ProvenanceComparePanel queryData={queryData} lexiconSha={lexiconSha} />
+
+      <div className="split-panels">
+        <WildcardExplorerPanel
+          defaultCorpus={primaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+          onSelectTerm={(t) => {
+            setSearchInput(t);
+            setTerm(t);
+          }}
+        />
+        <InflectionFamilyPanel
+          term={term}
+          corpus={primaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+          onSelectTerm={(t) => {
+            setSearchInput(t);
+            setTerm(t);
+          }}
+        />
+      </div>
 
       <StudyExplorerPanel />
 
