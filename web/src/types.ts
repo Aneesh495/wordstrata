@@ -172,3 +172,44 @@ export interface DslEvalResult {
   unavailable_years: number;
   series: CompositeYearPoint[];
 }
+
+export interface WildcardMatchRow {
+  term: string;
+  total_match_count: number;
+  total_volume_count: number;
+  mean_observed_ppm: number | null;
+  peak_ppm: number | null;
+  peak_year: number | null;
+  observed_years: number;
+  share_of_matched_mass: number;
+}
+
+export interface WildcardQueryResult {
+  pattern: string;
+  corpus: CorpusId;
+  start_year: number;
+  end_year: number;
+  candidates_scanned: number;
+  total_matched_mass: number;
+  matches: WildcardMatchRow[];
+}
+
+export interface InflectionFormSummary {
+  form: string;
+  total_match_count: number;
+  total_volume_count: number;
+  mean_observed_ppm: number | null;
+  peak_year: number | null;
+  peak_ppm: number | null;
+  family_share: number;
+  in_lexicon: boolean;
+}
+
+export interface InflectionBreakdown {
+  base_term: string;
+  corpus: CorpusId;
+  start_year: number;
+  end_year: number;
+  combined_family_matches: number;
+  forms: InflectionFormSummary[];
+}

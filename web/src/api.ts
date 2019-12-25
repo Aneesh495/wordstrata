@@ -7,7 +7,9 @@ import type {
   LexiconSearchHit,
   MultiCorpusSeriesResult,
   DslEvalResult,
+  InflectionBreakdown,
   VariantPair,
+  WildcardQueryResult,
   ZipfRankEntry,
 } from "./types";
 
@@ -57,5 +59,13 @@ export const api = {
   compose: (expr: string, corpus: CorpusId, start: number, end: number) =>
     fetchJson<DslEvalResult>(
       `/api/v1/compose?expr=${encodeURIComponent(expr)}&corpus=${encodeURIComponent(corpus)}&start=${start}&end=${end}`,
+    ),
+  wildcard: (pattern: string, corpus: CorpusId, start: number, end: number, limit = 20) =>
+    fetchJson<WildcardQueryResult>(
+      `/api/v1/wildcard?pattern=${encodeURIComponent(pattern)}&corpus=${encodeURIComponent(corpus)}&start=${start}&end=${end}&limit=${limit}`,
+    ),
+  inflections: (term: string, corpus: CorpusId, start: number, end: number) =>
+    fetchJson<InflectionBreakdown>(
+      `/api/v1/inflections?term=${encodeURIComponent(term)}&corpus=${encodeURIComponent(corpus)}&start=${start}&end=${end}`,
     ),
 };
