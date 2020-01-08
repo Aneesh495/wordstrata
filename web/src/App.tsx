@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { CausalLagPanel } from "./components/CausalLagPanel";
+import { ChangepointBenchPanel } from "./components/ChangepointBenchPanel";
 import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
+import { CorpusAuditPanel } from "./components/CorpusAuditPanel";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
 import { InflectionFamilyPanel } from "./components/InflectionFamilyPanel";
@@ -14,6 +17,7 @@ import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
 import { WildcardExplorerPanel } from "./components/WildcardExplorerPanel";
 import { ZipfAndCategoryPanel } from "./components/ZipfAndCategoryPanel";
+import { ZipfMandelbrotPanel } from "./components/ZipfMandelbrotPanel";
 import { buildProvenanceCsv } from "./decimate";
 import type {
   CategoryYearMass,
@@ -465,6 +469,23 @@ export const App: React.FC = () => {
           corpus={primaryCorpus}
           startYear={startYear}
           endYear={endYear}
+          onSelectTerm={(t) => {
+            setSearchInput(t);
+            setTerm(t);
+          }}
+        />
+      </div>
+
+      <div className="split-panels">
+        <ChangepointBenchPanel seriesResult={queryData?.results[0]} />
+        <CausalLagPanel queryData={queryData} />
+      </div>
+
+      <div className="split-panels">
+        <CorpusAuditPanel corpus={primaryCorpus} />
+        <ZipfMandelbrotPanel
+          corpus={primaryCorpus}
+          zipf={zipf}
           onSelectTerm={(t) => {
             setSearchInput(t);
             setTerm(t);
