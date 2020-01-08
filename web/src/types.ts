@@ -213,3 +213,19 @@ export interface InflectionBreakdown {
   combined_family_matches: number;
   forms: InflectionFormSummary[];
 }
+
+export interface BenfordAuditResult {
+  total_counts_checked: number;
+  observed_proportions: number[];
+  expected_benford: number[];
+  chi_square: number;
+  mean_abs_deviation: number;
+}
+
+export interface CorpusAuditResponse {
+  corpus: CorpusId;
+  distinct_series: number;
+  observations: number;
+  benford_top_terms: BenfordAuditResult;
+  denominator_years: number;
+}

@@ -1,6 +1,7 @@
 import type {
   CategoryYearMass,
   CorpusId,
+  CorpusAuditResponse,
   CorpusInfo,
   DenominatorRow,
   HealthResponse,
@@ -68,4 +69,6 @@ export const api = {
     fetchJson<InflectionBreakdown>(
       `/api/v1/inflections?term=${encodeURIComponent(term)}&corpus=${encodeURIComponent(corpus)}&start=${start}&end=${end}`,
     ),
+  audit: (corpus: CorpusId) =>
+    fetchJson<CorpusAuditResponse>(`/api/v1/audit?corpus=${encodeURIComponent(corpus)}`),
 };
