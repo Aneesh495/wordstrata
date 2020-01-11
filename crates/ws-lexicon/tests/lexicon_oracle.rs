@@ -156,4 +156,17 @@ fn wordnet_domains_and_front_coded_table_oracle() {
         ws_lexicon::FlatPrefixDirectory::from_bytes(&bad),
         Err(WordstrataError::ChecksumMismatch { .. })
     ));
+
+    let wn_tgz2 = build_tar_gz(&[(
+        "dict/index.noun",
+        b"freedom n 1 1 @ 1 0 04956594  \nscience n 1 1 @ 1 0 05999797  \n",
+    )]);
+    let sc_tgz2 = build_tar_gz(&[("scowl-2020.12.07/final/english-words.10", b"freedom\nscience\n")]);
+    let (wn2, ws2) = parse_wordnet_tar_gz(Cursor::new(wn_tgz2)).unwrap();
+    let (sc2, p2, ss2) = parse_scowl_tar_gz(Cursor::new(sc_tgz2), 70).unwrap();
+    let snap2 = build_harmonized_lexicon(&wn2, ws2, &sc2, p2, ss2);
+    let idx = ws_lexicon::SemanticDomainIndex::build(&snap2, &dom.lemma_profiles);
+    let raw_di = idx.to_bytes().unwrap();
+    let decoded_di = ws_lexicon::SemanticDomainIndex::from_bytes(&raw_di).unwrap();
+    assert_eq!(decoded_di.total_lexemes_indexed, snap2.entries.len());
 }

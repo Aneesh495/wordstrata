@@ -2,6 +2,7 @@
 //! and checksummed binary `.wslx` snapshot storage.
 
 pub mod derivations;
+pub mod domain_index;
 pub mod domains;
 pub mod flat_trie;
 pub mod radix_index;
@@ -13,6 +14,7 @@ pub mod wordnet;
 pub use derivations::{
     analyze_derivation, build_derivational_clusters, DerivationalCluster, DerivationalRule,
 };
+pub use domain_index::{DomainOverlapReport, SemanticDomainIndex, DOMAIN_INDEX_MAGIC};
 pub use domains::{
     lex_filenum_name, parse_wordnet_domains_tar_gz, DomainCorpusSummary, LemmaDomainProfile,
 };
