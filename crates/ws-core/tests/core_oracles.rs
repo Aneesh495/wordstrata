@@ -302,4 +302,25 @@ fn ocr_confusables_provenance_and_stats_oracles() {
     assert!((ws_core::empirical_quantile(&[10.0, 2.0, 6.0], 0.5).unwrap() - 6.0).abs() < 1e-9);
     let ben = ws_core::audit_benford_first_digits(&[12, 18, 25, 31, 49, 102, 155, 290, 810]);
     assert_eq!(ben.total_counts_checked, 9);
+
+    assert_eq!(
+        ws_core::resolve_irregular_or_classical_lemma("phenomena")
+            .unwrap()
+            .lemma,
+        "phenomenon"
+    );
+    assert_eq!(
+        ws_core::resolve_irregular_or_classical_lemma("written")
+            .unwrap()
+            .lemma,
+        "write"
+    );
+    assert!(ws_core::expand_compound_forms("well-being").contains("well being"));
+    let grouped = ws_core::cluster_lexeme_families(&[
+        "went".into(),
+        "gone".into(),
+        "go".into(),
+        "children".into(),
+    ]);
+    assert_eq!(grouped["go"].len(), 3);
 }

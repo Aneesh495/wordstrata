@@ -1,6 +1,7 @@
 //! Core domain types, Unicode/orthographic normalization, unit invariants,
 //! binary framing, and observability algebra for Wordstrata.
 
+pub mod canonical_families;
 pub mod checksum;
 pub mod error;
 pub mod morphology;
@@ -14,6 +15,10 @@ pub mod token_rules;
 pub mod types;
 pub mod units;
 
+pub use canonical_families::{
+    cluster_lexeme_families, expand_compound_forms, resolve_irregular_or_classical_lemma,
+    LemmaMapping,
+};
 pub use checksum::{
     crc32_bytes, fnv1a_64, sha256_bytes, sha256_hex, BinaryEnvelopeHeader, ENVELOPE_HEADER_LEN,
 };
