@@ -5,6 +5,7 @@ pub mod heavy_hitters;
 pub mod merge;
 pub mod ngram_v3;
 pub mod quality_audit;
+pub mod quality_extended;
 pub mod range_resume;
 pub mod stream;
 pub mod tokenizer;
@@ -14,6 +15,7 @@ pub use heavy_hitters::{HeavyHitterEntry, MisraGriesSketch};
 pub use merge::{ExternalSorterConfig, MergedSeriesEntry, RunMerger, SpillRecord};
 pub use ngram_v3::{parse_v3_line, ParsedV3Row, V3ParseMetrics, V3YearPoint};
 pub use quality_audit::CorpusQualityAudit;
+pub use quality_extended::{ShardIntegrityAccumulator, ShardIntegrityReport};
 pub use range_resume::{ByteRangeSegment, RangeResumeManifest};
 pub use stream::{
     build_http_client, fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint,
