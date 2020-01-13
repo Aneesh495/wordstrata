@@ -226,4 +226,10 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     man.record_segment_bytes(0, &vec![7u8; 1024], Some("etag-1")).unwrap();
     assert_eq!(man.pending_indices(), vec![1, 2]);
     assert!(man.record_segment_bytes(1, &vec![7u8; 1024], Some("etag-wrong")).is_err());
+
+    let mut acc = ws_ingest::ShardIntegrityAccumulator::new();
+    acc.observe_row(&r3);
+    let irep = acc.finish();
+    assert_eq!(irep.rows_inspected, 1);
+    assert_eq!(irep.high_concentration_rows, 1);
 }
