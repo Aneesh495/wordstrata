@@ -3,11 +3,13 @@
 
 pub mod builder;
 pub mod codec;
+pub mod collocations;
 pub mod composition_eval;
 pub mod corpus_meta;
 pub mod engine;
 pub mod era_matrix;
 pub mod inflection_detail;
+pub mod partition_compact;
 pub mod scalar_ref;
 pub mod wildcard;
 
@@ -17,6 +19,7 @@ pub use codec::{
     write_partition_file, PartitionIndexEntry, SeriesPoint, SERIES_PARTITION_COUNT, WSSP_MAGIC,
     WSSP_VERSION_V1, WSSP_VERSION_V2,
 };
+pub use collocations::{extract_jsonl_collocations, CollocateScore, CollocationReport};
 pub use composition_eval::{
     evaluate_dsl_expression, CompositeCellStatus, CompositeYearPoint, DslEvalResult,
 };
@@ -29,6 +32,9 @@ pub use engine::{
 };
 pub use era_matrix::{summarize_series_by_era, EraBucket, EraMatrixReport};
 pub use inflection_detail::{analyze_inflection_family, InflectionBreakdown, InflectionFormSummary};
+pub use partition_compact::{
+    audit_partition_shard, PartitionAuditReport, PartitionBloomFilter, BLOOM_BYTES,
+};
 pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};
 pub use wildcard::{
     query_wildcard_pattern, wildcard_matches, WildcardMatchRow, WildcardQueryResult,
