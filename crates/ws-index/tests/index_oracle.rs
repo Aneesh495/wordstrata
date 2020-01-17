@@ -364,5 +364,24 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
     .unwrap();
     assert!(infl.combined_family_matches >= 550);
 
+    let part0 = tmp.join("eng-us-2020").join("part_00.wsp");
+    if part0.exists() {
+        let (rep, bf) = ws_index::audit_partition_shard(&part0).unwrap();
+        assert!(rep.strictly_sorted);
+        let bbytes = bf.to_bytes();
+        let bf2 = ws_index::PartitionBloomFilter::from_bytes(&bbytes).unwrap();
+        assert!(bf2.may_contain(color_id, 0, 0) || !bf2.may_contain(u32::MAX - 1, 0, 0));
+    }
+
+    let jpath = tmp.join("sample_colloc.jsonl");
+    std::fs::write(
+        &jpath,
+        "{\"year\": 1950, \"text\": \"distributed cloud compute server cloud storage\"}\n{\"year\": 1955, \"text\": \"distributed cloud compute\"}\n",
+    )
+    .unwrap();
+    let crec = ws_index::extract_jsonl_collocations(&jpath, "cloud", 1940, 1960, 2, 2, 5).unwrap();
+    assert_eq!(crec.target_occurrences, 3);
+    assert!(crec.top_collocates.iter().any(|c| c.collocate == "compute"));
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
