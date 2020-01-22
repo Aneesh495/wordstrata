@@ -323,4 +323,22 @@ fn ocr_confusables_provenance_and_stats_oracles() {
         "children".into(),
     ]);
     assert_eq!(grouped["go"].len(), 3);
+
+    let wi = ws_core::wilson_ppm_interval(1950, 250, 1_000_000).unwrap();
+    assert!(wi.ci95_low_ppm < wi.ppm && wi.ppm < wi.ci95_high_ppm);
+    let g2 = ws_core::compute_dunning_g2(CorpusId::EngGb2020, 400, 1_000_000, CorpusId::EngUs2020, 50, 1_000_000).unwrap();
+    assert!(g2.dunning_g2 > 100.0);
+    assert!(g2.log_odds_ratio > 1.5);
+    let sub = ws_core::maximal_disjoint_corpus_subset(&[
+        CorpusId::EngGb2020,
+        CorpusId::Eng2020,
+        CorpusId::EngUs2020,
+        CorpusId::OpenAlexEn,
+    ]);
+    assert_eq!(sub, vec![CorpusId::EngGb2020, CorpusId::EngUs2020, CorpusId::OpenAlexEn]);
+
+    let vals = vec![10i64, 15, 14, 102, 108, 108, 95, 250];
+    let (enc, st) = ws_core::encode_signed_delta_stream(&vals);
+    assert!(st.compression_ratio > 2.0);
+    assert_eq!(ws_core::decode_signed_delta_stream(&enc).unwrap(), vals);
 }
