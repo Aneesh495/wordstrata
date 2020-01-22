@@ -3,6 +3,8 @@
 
 pub mod canonical_families;
 pub mod checksum;
+pub mod compression_bench;
+pub mod corpus_algebra;
 pub mod error;
 pub mod morphology;
 pub mod normalize;
@@ -21,6 +23,14 @@ pub use canonical_families::{
 };
 pub use checksum::{
     crc32_bytes, fnv1a_64, sha256_bytes, sha256_hex, BinaryEnvelopeHeader, ENVELOPE_HEADER_LEN,
+};
+pub use compression_bench::{
+    decode_signed_delta_stream, decode_uleb128, encode_signed_delta_stream, encode_uleb128,
+    zigzag_decode_u64, zigzag_encode_i64, VarintCompressionStats,
+};
+pub use corpus_algebra::{
+    compute_dunning_g2, find_overlapping_pairs, maximal_disjoint_corpus_subset,
+    summarize_status_counts, wilson_ppm_interval, ContingencyComparison, ProportionInterval,
 };
 pub use error::{Result, WordstrataError};
 pub use morphology::{
