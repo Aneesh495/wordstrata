@@ -169,4 +169,16 @@ fn wordnet_domains_and_front_coded_table_oracle() {
     let raw_di = idx.to_bytes().unwrap();
     let decoded_di = ws_lexicon::SemanticDomainIndex::from_bytes(&raw_di).unwrap();
     assert_eq!(decoded_di.total_lexemes_indexed, snap2.entries.len());
+
+    assert_eq!(ws_lexicon::soundex_code("Robert"), ws_lexicon::soundex_code("Rupert"));
+    assert_eq!(
+        ws_lexicon::simplified_metaphone("phonetic"),
+        ws_lexicon::simplified_metaphone("fonetik")
+    );
+    let p_idx = ws_lexicon::PhoneticBucketIndex::build(&[
+        ("color".into(), CanonicalLexemeId(1)),
+        ("colour".into(), CanonicalLexemeId(2)),
+        ("science".into(), CanonicalLexemeId(3)),
+    ]);
+    assert!(p_idx.phonetic_neighbors("color", 5).iter().any(|(w, _)| w == "colour"));
 }
