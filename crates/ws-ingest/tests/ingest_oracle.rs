@@ -232,4 +232,24 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     let irep = acc.finish();
     assert_eq!(irep.rows_inspected, 1);
     assert_eq!(irep.high_concentration_rows, 1);
+
+    let mut old_den = std::collections::BTreeMap::new();
+    old_den.insert(1900i16, 1_000_000u64);
+    old_den.insert(1950i16, 2_000_000u64);
+    let mut new_pts = std::collections::BTreeMap::new();
+    new_pts.insert(1900i16, (25u64, 5u64));
+    new_pts.insert(1950i16, (200u64, 50u64));
+    let vrep = ws_ingest::compare_corpus_vintages(
+        "test",
+        &[
+            parse_v2_line("test\t1900\t50\t10", &mut vm).unwrap(),
+            parse_v2_line("test\t1950\t100\t25", &mut vm).unwrap(),
+        ],
+        &old_den,
+        &new_pts,
+        &old_den,
+        40,
+    );
+    assert_eq!(vrep.censoring_gained_in_new, 1);
+    assert_eq!(vrep.overlapping_years, 1);
 }

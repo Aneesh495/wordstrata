@@ -10,6 +10,7 @@ pub mod range_resume;
 pub mod stream;
 pub mod tokenizer;
 pub mod v2_compat;
+pub mod vintage_diff;
 
 pub use heavy_hitters::{HeavyHitterEntry, MisraGriesSketch};
 pub use merge::{ExternalSorterConfig, MergedSeriesEntry, RunMerger, SpillRecord};
@@ -26,3 +27,4 @@ pub use tokenizer::{
     RawCorpusCounts, RawDocumentInput, RecountVerification, TokenizationStats,
 };
 pub use v2_compat::{parse_v1_line, parse_v2_line, VintageNgramRow, VintageParseMetrics};
+pub use vintage_diff::{compare_corpus_vintages, VintageComparisonReport, VintageYearDelta};
