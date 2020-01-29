@@ -383,5 +383,38 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
     assert_eq!(crec.target_occurrences, 3);
     assert!(crec.top_collocates.iter().any(|c| c.collocate == "compute"));
 
+    let breq = ws_index::BatchQueryRequest {
+        requests: vec![
+            SeriesQueryRequest {
+                term: "color".into(),
+                corpus: CorpusId::EngUs2020,
+                view: QueryView::CaseFoldedSurface,
+                start_year: 1950,
+                end_year: 1950,
+            },
+            SeriesQueryRequest {
+                term: "color".into(),
+                corpus: CorpusId::EngUs2020,
+                view: QueryView::CaseFoldedSurface,
+                start_year: 1950,
+                end_year: 1950,
+            },
+            SeriesQueryRequest {
+                term: "colour".into(),
+                corpus: CorpusId::EngUs2020,
+                view: QueryView::CaseFoldedSurface,
+                start_year: 1950,
+                end_year: 1950,
+            },
+        ],
+    };
+    let planned = ws_index::execute_planned_batch(&engine, &breq).unwrap();
+    assert_eq!(planned.plan.original_request_count, 3);
+    assert_eq!(planned.plan.deduplicated_count, 2);
+    assert_eq!(planned.responses.len(), 3);
+
+    let align = ws_index::compare_cross_corpus_series(&res1, &planned.responses[2]);
+    assert!(align.overlaps_corpora_flag);
+
     let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -6,10 +6,12 @@ pub mod codec;
 pub mod collocations;
 pub mod composition_eval;
 pub mod corpus_meta;
+pub mod cross_corpus_stats;
 pub mod engine;
 pub mod era_matrix;
 pub mod inflection_detail;
 pub mod partition_compact;
+pub mod query_planner;
 pub mod scalar_ref;
 pub mod wildcard;
 
@@ -26,6 +28,7 @@ pub use composition_eval::{
 pub use corpus_meta::{
     CategoryYearMass, CorpusIndexMeta, ZipfRankEntry, WSIX_MAGIC, WSIX_VERSION,
 };
+pub use cross_corpus_stats::{compare_cross_corpus_series, CrossCorpusAlignmentReport};
 pub use engine::{
     BatchQueryRequest, BatchQueryResponse, MultiCorpusSeriesResult, QueryCostMetrics,
     SeriesQueryRequest, SeriesQueryResponse, WordstrataEngine,
@@ -34,6 +37,9 @@ pub use era_matrix::{summarize_series_by_era, EraBucket, EraMatrixReport};
 pub use inflection_detail::{analyze_inflection_family, InflectionBreakdown, InflectionFormSummary};
 pub use partition_compact::{
     audit_partition_shard, PartitionAuditReport, PartitionBloomFilter, BLOOM_BYTES,
+};
+pub use query_planner::{
+    build_query_execution_plan, execute_planned_batch, PlannedBatchResult, QueryExecutionPlan,
 };
 pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};
 pub use wildcard::{
