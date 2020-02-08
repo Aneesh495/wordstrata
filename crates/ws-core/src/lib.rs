@@ -6,6 +6,7 @@ pub mod checksum;
 pub mod compression_bench;
 pub mod corpus_algebra;
 pub mod error;
+pub mod event_catalog;
 pub mod morphology;
 pub mod normalize;
 pub mod observability;
@@ -33,6 +34,7 @@ pub use corpus_algebra::{
     summarize_status_counts, wilson_ppm_interval, ContingencyComparison, ProportionInterval,
 };
 pub use error::{Result, WordstrataError};
+pub use event_catalog::{all_print_events, match_events_near_year, HistoricalPrintEvent};
 pub use morphology::{
     generate_regular_inflections, heuristic_orthographic_counterpart, medial_s_confusion_forms,
     SpellingRule,

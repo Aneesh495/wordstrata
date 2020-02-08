@@ -341,4 +341,6 @@ fn ocr_confusables_provenance_and_stats_oracles() {
     let (enc, st) = ws_core::encode_signed_delta_stream(&vals);
     assert!(st.compression_ratio > 2.0);
     assert_eq!(ws_core::decode_signed_delta_stream(&enc).unwrap(), vals);
+    assert!(!ws_core::match_events_near_year(1815, 20).is_empty());
+    assert!(ws_core::all_print_events().len() >= 8);
 }
