@@ -8,6 +8,7 @@ pub mod quality_audit;
 pub mod quality_extended;
 pub mod range_resume;
 pub mod stream;
+pub mod text_metrics;
 pub mod tokenizer;
 pub mod v2_compat;
 pub mod vintage_diff;
@@ -22,6 +23,7 @@ pub use stream::{
     build_http_client, fetch_url_bytes_verified, stream_gzip_shard, AcquisitionCheckpoint,
     ChunkHashRecord, ShardIngestionStats, StreamSourceConfig,
 };
+pub use text_metrics::{profile_jsonl_stylometry_by_decade, EraStylometryStats};
 pub use tokenizer::{
     ingest_raw_document_set, recount_deterministic_sample, tokenize_english_text,
     RawCorpusCounts, RawDocumentInput, RecountVerification, TokenizationStats,

@@ -252,4 +252,16 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     );
     assert_eq!(vrep.censoring_gained_in_new, 1);
     assert_eq!(vrep.overlapping_years, 1);
+
+    let sty_tmp = std::env::temp_dir().join("ws_stylometry_test.jsonl");
+    std::fs::write(
+        &sty_tmp,
+        "{\"year\": 1922, \"text\": \"Civic renewal demands steady civic discipline.\"}\n{\"year\": 1928, \"text\": \"Economic reform follows civic trust.\"}\n",
+    )
+    .unwrap();
+    let decs = ws_ingest::profile_jsonl_stylometry_by_decade(&sty_tmp).unwrap();
+    assert_eq!(decs.len(), 1);
+    assert_eq!(decs[0].decade, 1920);
+    assert!(decs[0].yules_k > 0.0);
+    let _ = std::fs::remove_file(&sty_tmp);
 }
