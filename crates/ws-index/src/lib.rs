@@ -3,6 +3,7 @@
 
 pub mod builder;
 pub mod codec;
+pub mod cohorts;
 pub mod collocations;
 pub mod composition_eval;
 pub mod corpus_meta;
@@ -13,6 +14,7 @@ pub mod inflection_detail;
 pub mod partition_compact;
 pub mod query_planner;
 pub mod scalar_ref;
+pub mod smoothing;
 pub mod wildcard;
 
 pub use builder::{build_corpus_index_from_merger, build_corpus_index_from_raw};
@@ -21,6 +23,7 @@ pub use codec::{
     write_partition_file, PartitionIndexEntry, SeriesPoint, SERIES_PARTITION_COUNT, WSSP_MAGIC,
     WSSP_VERSION_V1, WSSP_VERSION_V2,
 };
+pub use cohorts::{analyze_persistence_survival, CohortSurvivalSummary, SurvivalStep};
 pub use collocations::{extract_jsonl_collocations, CollocateScore, CollocationReport};
 pub use composition_eval::{
     evaluate_dsl_expression, CompositeCellStatus, CompositeYearPoint, DslEvalResult,
@@ -42,6 +45,7 @@ pub use query_planner::{
     build_query_execution_plan, execute_planned_batch, PlannedBatchResult, QueryExecutionPlan,
 };
 pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};
+pub use smoothing::{analyze_gap_aware_smoothing, NativeTrendSummary, SmoothedSeriesPoint};
 pub use wildcard::{
     query_wildcard_pattern, wildcard_matches, WildcardMatchRow, WildcardQueryResult,
 };
