@@ -416,5 +416,10 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
     let align = ws_index::compare_cross_corpus_series(&res1, &planned.responses[2]);
     assert!(align.overlaps_corpora_flag);
 
+    let surv = ws_index::analyze_persistence_survival(&res1, 0.1);
+    assert_eq!(surv.first_entry_year, Some(1950));
+    let sm = ws_index::analyze_gap_aware_smoothing(&res1, 2, 3.0);
+    assert_eq!(sm.points.len(), res1.series.len());
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
