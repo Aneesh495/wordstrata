@@ -156,6 +156,35 @@ enum Commands {
         #[arg(long, default_value = "freedom")]
         probe_term: String,
     },
+    /// Compare two corpora with Lin CCC, JSD, Dunning G^2, and censoring contingency tables
+    CompareCorpora {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        term: String,
+        #[arg(long, default_value = "eng-us-2020")]
+        corpus_a: String,
+        #[arg(long, default_value = "eng-gb-2020")]
+        corpus_b: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+    },
+    /// Probe Soundex and Metaphone phonetic neighbors across the loaded lexicon
+    Phonetics {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        term: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Compute decade-level stylometric richness metrics on a reference JSONL corpus
+    Stylometry {
+        #[arg(long)]
+        jsonl: PathBuf,
+    },
     /// Serve HTTP JSON API and static TypeScript exploration atlas
     Serve {
         #[arg(long, default_value = "data/index")]
@@ -270,6 +299,22 @@ async fn main() -> Result<()> {
             corpus,
             probe_term,
         } => commands::query_ops::run_audit_corpus(&index_dir, &corpus, &probe_term),
+        Commands::CompareCorpora {
+            index_dir,
+            term,
+            corpus_a,
+            corpus_b,
+            start_year,
+            end_year,
+        } => commands::diagnostics::run_compare_corpora(
+            &index_dir, &term, &corpus_a, &corpus_b, start_year, end_year,
+        ),
+        Commands::Phonetics {
+            index_dir,
+            term,
+            limit,
+        } => commands::diagnostics::run_phonetics_probe(&index_dir, &term, limit),
+        Commands::Stylometry { jsonl } => commands::diagnostics::run_stylometry_profile(&jsonl),
         Commands::Serve {
             index_dir,
             reference_dir,

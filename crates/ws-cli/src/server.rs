@@ -12,11 +12,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
-use ws_core::{audit_benford_first_digits, CorpusId};
+use ws_core::{audit_benford_first_digits, compute_dunning_g2, CorpusId, ObservationStatus, QueryView};
 use ws_index::{
-    analyze_inflection_family, evaluate_dsl_expression, query_wildcard_pattern,
+    analyze_gap_aware_smoothing, analyze_inflection_family, analyze_persistence_survival,
+    compare_cross_corpus_series, evaluate_dsl_expression, query_wildcard_pattern,
     summarize_series_by_era, BatchQueryRequest, SeriesQueryRequest, WordstrataEngine,
 };
+use ws_lexicon::{simplified_metaphone, soundex_code};
 
 #[derive(Clone)]
 struct AppState {
@@ -134,6 +136,29 @@ struct EraSummaryParams {
     end: i16,
 }
 
+#[derive(Deserialize)]
+struct CompareParams {
+    term: String,
+    #[serde(default = "default_comp_a")]
+    corpus_a: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus_b: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+fn default_comp_a() -> String {
+    "eng-us-2020".to_string()
+}
+
+#[derive(Deserialize)]
+struct PhoneticsParams {
+    term: String,
+    #[serde(default = "default_wildcard_limit")]
+    limit: usize,
+}
+
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
@@ -186,6 +211,8 @@ pub async fn serve(
         .route("/api/v1/inflections", get(get_inflections))
         .route("/api/v1/era-summary", get(get_era_summary))
         .route("/api/v1/audit", get(get_corpus_audit))
+        .route("/api/v1/compare", get(get_compare))
+        .route("/api/v1/phonetics", get(get_phonetics))
         .route("/api/v1/studies", get(get_studies))
         .with_state(state);
 
@@ -474,4 +501,108 @@ async fn get_corpus_audit(
         "benford_top_terms": benford,
         "denominator_years": meta.denominators.len(),
     })))
+}
+
+async fn get_compare(
+    State(st): State<AppState>,
+    Query(params): Query<CompareParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid_a = CorpusId::parse(&params.corpus_a)?;
+    let cid_b = CorpusId::parse(&params.corpus_b)?;
+    let ra = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term.clone(),
+        corpus: cid_a,
+        view: QueryView::CaseFoldedSurface,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let rb = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term,
+        corpus: cid_b,
+        view: QueryView::CaseFoldedSurface,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let alignment = compare_cross_corpus_series(&ra, &rb);
+    let smooth_a = analyze_gap_aware_smoothing(&ra, 4, 3.2);
+    let survival_a = analyze_persistence_survival(&ra, 0.5);
+
+    let meta_a = st.engine.get_corpus_meta(cid_a);
+    let meta_b = st.engine.get_corpus_meta(cid_b);
+    let dunning_g2 = match (meta_a, meta_b) {
+        (Some(ma), Some(mb)) => {
+            let da: u64 = ma
+                .denominators
+                .iter()
+                .filter(|(&y, _)| y >= params.start && y <= params.end)
+                .map(|(_, d)| d.match_count)
+                .sum();
+            let db: u64 = mb
+                .denominators
+                .iter()
+                .filter(|(&y, _)| y >= params.start && y <= params.end)
+                .map(|(_, d)| d.match_count)
+                .sum();
+            let ca: u64 = ra
+                .series
+                .iter()
+                .filter_map(|r| match r.status {
+                    ObservationStatus::Observed { match_count, .. } => Some(match_count),
+                    _ => None,
+                })
+                .sum();
+            let cb: u64 = rb
+                .series
+                .iter()
+                .filter_map(|r| match r.status {
+                    ObservationStatus::Observed { match_count, .. } => Some(match_count),
+                    _ => None,
+                })
+                .sum();
+            compute_dunning_g2(cid_a, ca, da, cid_b, cb, db)
+        }
+        _ => None,
+    };
+
+    Ok(Json(serde_json::json!({
+        "alignment": alignment,
+        "dunning_g2": dunning_g2,
+        "smoothing_a": smooth_a,
+        "survival_a_longest_spell": survival_a.longest_active_spell_years,
+    })))
+}
+
+async fn get_phonetics(
+    State(st): State<AppState>,
+    Query(params): Query<PhoneticsParams>,
+) -> Json<serde_json::Value> {
+    let sdx = soundex_code(&params.term);
+    let mph = simplified_metaphone(&params.term);
+    let cap = params.limit.clamp(1, 50);
+    let mut hits = Vec::new();
+    for e in &st.engine.lexicon().entries {
+        if e.canonical.contains(' ') {
+            continue;
+        }
+        let mc = simplified_metaphone(&e.canonical);
+        let sc = soundex_code(&e.canonical);
+        if mc == mph || sc == sdx {
+            hits.push(serde_json::json!({
+                "term": e.canonical,
+                "category": e.category,
+                "soundex": sc,
+                "metaphone": mc,
+                "exact_metaphone": mc == mph,
+            }));
+            if hits.len() >= cap {
+                break;
+            }
+        }
+    }
+    Json(serde_json::json!({
+        "query": params.term,
+        "soundex": sdx,
+        "metaphone": mph,
+        "matches": hits,
+    }))
 }
