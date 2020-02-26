@@ -229,3 +229,69 @@ export interface CorpusAuditResponse {
   benford_top_terms: BenfordAuditResult;
   denominator_years: number;
 }
+
+export interface CompareAlignment {
+  term: string;
+  corpus_a: CorpusId;
+  corpus_b: CorpusId;
+  overlaps_corpora_flag: boolean;
+  joint_observed_years: number;
+  both_censored_years: number;
+  discordant_censor_years: number;
+  pearson_r_log1p: number;
+  pearson_r_diff_log1p: number;
+  lins_concordance_ccc: number;
+  jensen_shannon_bits: number;
+  median_log2_ppm_ratio: number | null;
+  mean_abs_ppm_diff: number;
+}
+
+export interface DunningG2Result {
+  corpus_a: CorpusId;
+  corpus_b: CorpusId;
+  count_a: number;
+  denom_a: number;
+  count_b: number;
+  denom_b: number;
+  ppm_a: number;
+  ppm_b: number;
+  log_odds_ratio: number;
+  se_log_odds: number;
+  dunning_g2: number;
+}
+
+export interface CorpusCompareResponse {
+  alignment: CompareAlignment;
+  dunning_g2: DunningG2Result | null;
+  smoothing_a: {
+    theil_sen_ppm_per_decade: number | null;
+    outlier_years: number[];
+  };
+  survival_a_longest_spell: number;
+}
+
+export interface PhoneticsResponse {
+  query: string;
+  soundex: string;
+  metaphone: string;
+  matches: Array<{
+    term: string;
+    category: LexicalCategory;
+    soundex: string;
+    metaphone: string;
+    exact_metaphone: boolean;
+  }>;
+}
+
+export interface BatchQueryItem {
+  term: string;
+  corpus: CorpusId;
+  view: string;
+  start_year: number;
+  end_year: number;
+}
+
+export interface BatchQueryResponse {
+  items: SeriesQueryResponse[];
+  total_elapsed_micros: number;
+}

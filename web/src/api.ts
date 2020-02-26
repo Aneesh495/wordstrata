@@ -1,7 +1,10 @@
 import type {
+  BatchQueryItem,
+  BatchQueryResponse,
   CategoryYearMass,
-  CorpusId,
   CorpusAuditResponse,
+  CorpusCompareResponse,
+  CorpusId,
   CorpusInfo,
   DenominatorRow,
   HealthResponse,
@@ -9,6 +12,7 @@ import type {
   MultiCorpusSeriesResult,
   DslEvalResult,
   InflectionBreakdown,
+  PhoneticsResponse,
   VariantPair,
   WildcardQueryResult,
   ZipfRankEntry,
@@ -71,4 +75,18 @@ export const api = {
     ),
   audit: (corpus: CorpusId) =>
     fetchJson<CorpusAuditResponse>(`/api/v1/audit?corpus=${encodeURIComponent(corpus)}`),
+  compare: (term: string, corpusA: CorpusId, corpusB: CorpusId, start: number, end: number) =>
+    fetchJson<CorpusCompareResponse>(
+      `/api/v1/compare?term=${encodeURIComponent(term)}&corpus_a=${encodeURIComponent(corpusA)}&corpus_b=${encodeURIComponent(corpusB)}&start=${start}&end=${end}`,
+    ),
+  phonetics: (term: string, limit = 18) =>
+    fetchJson<PhoneticsResponse>(
+      `/api/v1/phonetics?term=${encodeURIComponent(term)}&limit=${limit}`,
+    ),
+  batch: (requests: BatchQueryItem[]) =>
+    fetchJson<BatchQueryResponse>("/api/v1/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests }),
+    }),
 };
