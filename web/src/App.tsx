@@ -2,13 +2,18 @@ import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import { CausalLagPanel } from "./components/CausalLagPanel";
 import { ChangepointBenchPanel } from "./components/ChangepointBenchPanel";
+import { CohortMatrixTable } from "./components/CohortMatrixTable";
 import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { CorpusAuditPanel } from "./components/CorpusAuditPanel";
+import { CorpusComparatorPanel } from "./components/CorpusComparatorPanel";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
+import { ForecastWorkbenchPanel } from "./components/ForecastWorkbenchPanel";
 import { InflectionFamilyPanel } from "./components/InflectionFamilyPanel";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
+import { OcrLatticePanel } from "./components/OcrLatticePanel";
+import { PhoneticVariantsPanel } from "./components/PhoneticVariantsPanel";
 import { PosComparisonPanel } from "./components/PosComparisonPanel";
 import { ProvenanceComparePanel } from "./components/ProvenanceComparePanel";
 import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
@@ -110,6 +115,7 @@ export const App: React.FC = () => {
   }, [term, selectedCorpora, view, startYear, endYear]);
 
   const primaryCorpus = selectedCorpora[0] ?? "eng-us-2020";
+  const secondaryCorpus = selectedCorpora[1] ?? (primaryCorpus === "eng-gb-2020" ? "eng-us-2020" : "eng-gb-2020");
   useEffect(() => {
     if (corporaList.length === 0) return;
     const active = corporaList.some((c) => c.corpus_id === primaryCorpus)
@@ -492,6 +498,44 @@ export const App: React.FC = () => {
           }}
         />
       </div>
+
+      <div className="split-panels">
+        <CorpusComparatorPanel
+          term={term}
+          corpusA={primaryCorpus}
+          corpusB={secondaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+        />
+        <ForecastWorkbenchPanel seriesResult={queryData?.results[0]} />
+      </div>
+
+      <div className="split-panels">
+        <OcrLatticePanel
+          term={term}
+          onSelectTerm={(t) => {
+            setSearchInput(t);
+            setTerm(t);
+          }}
+        />
+        <PhoneticVariantsPanel
+          term={term}
+          onSelectTerm={(t) => {
+            setSearchInput(t);
+            setTerm(t);
+          }}
+        />
+      </div>
+
+      <CohortMatrixTable
+        corpus={primaryCorpus}
+        startYear={startYear}
+        endYear={endYear}
+        onSelectTerm={(t) => {
+          setSearchInput(t);
+          setTerm(t);
+        }}
+      />
 
       <StudyExplorerPanel />
 
