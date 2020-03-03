@@ -343,4 +343,8 @@ fn ocr_confusables_provenance_and_stats_oracles() {
     assert_eq!(ws_core::decode_signed_delta_stream(&enc).unwrap(), vals);
     assert!(!ws_core::match_events_near_year(1815, 20).is_empty());
     assert!(ws_core::all_print_events().len() >= 8);
+    assert_eq!(ws_core::decade_of(1994), 1990);
+    assert_eq!(ws_core::century_of(2000), 20);
+    let span = ws_core::YearInterval::clamp_valid(1400, 1900).unwrap();
+    assert_eq!(span.start_year, ws_core::MIN_VALID_YEAR);
 }

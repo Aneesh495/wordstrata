@@ -1,6 +1,7 @@
 //! Core domain types, Unicode/orthographic normalization, unit invariants,
 //! binary framing, and observability algebra for Wordstrata.
 
+pub mod calendar_spans;
 pub mod canonical_families;
 pub mod checksum;
 pub mod compression_bench;
@@ -18,6 +19,10 @@ pub mod token_rules;
 pub mod types;
 pub mod units;
 
+pub use calendar_spans::{
+    century_of, compute_decade_completeness, decade_of, extract_contiguous_observed_runs,
+    ContiguousObservedRun, YearInterval,
+};
 pub use canonical_families::{
     cluster_lexeme_families, expand_compound_forms, resolve_irregular_or_classical_lemma,
     LemmaMapping,

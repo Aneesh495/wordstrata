@@ -264,4 +264,11 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     assert_eq!(decs[0].decade, 1920);
     assert!(decs[0].yules_k > 0.0);
     let _ = std::fs::remove_file(&sty_tmp);
+
+    let rcfg = ws_ingest::RetryScheduleConfig::default();
+    assert!(rcfg.backoff_delay_ms(1, 7) >= 400);
+    let mut tb = ws_ingest::TokenBucketPacer::new(2.0, 1.0);
+    assert!(tb.try_acquire(1.0));
+    assert!(tb.try_acquire(1.0));
+    assert!(!tb.try_acquire(1.0));
 }
