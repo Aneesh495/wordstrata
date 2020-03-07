@@ -5,6 +5,7 @@ pub mod derivations;
 pub mod domain_index;
 pub mod domains;
 pub mod flat_trie;
+pub mod frequency_bands;
 pub mod phonetics;
 pub mod radix_index;
 pub mod scowl;
@@ -20,6 +21,10 @@ pub use domains::{
     lex_filenum_name, parse_wordnet_domains_tar_gz, DomainCorpusSummary, LemmaDomainProfile,
 };
 pub use flat_trie::{FlatPrefixDirectory, FLAT_TRIE_MAGIC};
+pub use frequency_bands::{
+    classify_frequency_stratum, count_strata, draw_stratified_lexicon_sample, FrequencyStratum,
+    StratifiedSampleItem,
+};
 pub use phonetics::{
     simplified_metaphone, soundex_code, PhoneticBucketIndex, PhoneticSignature,
 };

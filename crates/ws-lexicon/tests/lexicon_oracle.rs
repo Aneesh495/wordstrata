@@ -181,4 +181,8 @@ fn wordnet_domains_and_front_coded_table_oracle() {
         ("science".into(), CanonicalLexemeId(3)),
     ]);
     assert!(p_idx.phonetic_neighbors("color", 5).iter().any(|(w, _)| w == "colour"));
+    let strata = ws_lexicon::count_strata(&snap2);
+    assert!(!strata.is_empty());
+    let draw = ws_lexicon::draw_stratified_lexicon_sample(&snap2, 2, 123);
+    assert!(!draw.is_empty());
 }
