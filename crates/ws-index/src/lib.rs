@@ -12,7 +12,9 @@ pub mod engine;
 pub mod era_matrix;
 pub mod inflection_detail;
 pub mod partition_compact;
+pub mod quantile_sketch;
 pub mod query_planner;
+pub mod report_export;
 pub mod scalar_ref;
 pub mod smoothing;
 pub mod wildcard;
@@ -44,6 +46,8 @@ pub use partition_compact::{
 pub use query_planner::{
     build_query_execution_plan, execute_planned_batch, PlannedBatchResult, QueryExecutionPlan,
 };
+pub use quantile_sketch::StreamingTDigest;
+pub use report_export::{format_era_latex_table, format_provenance_json_ld};
 pub use scalar_ref::{assert_scalar_engine_equivalence, scalar_reference_query_series};
 pub use smoothing::{analyze_gap_aware_smoothing, NativeTrendSummary, SmoothedSeriesPoint};
 pub use wildcard::{

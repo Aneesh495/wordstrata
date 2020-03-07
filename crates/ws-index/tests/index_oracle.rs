@@ -421,5 +421,16 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
     let sm = ws_index::analyze_gap_aware_smoothing(&res1, 2, 3.0);
     assert_eq!(sm.points.len(), res1.series.len());
 
+    let mut td = ws_index::StreamingTDigest::new(50.0);
+    for v in 1..=100 {
+        td.push(v as f64, 1.0);
+    }
+    let med = td.quantile(0.5).unwrap();
+    assert!((med - 50.5).abs() < 4.0);
+    let ltx = ws_index::format_era_latex_table(&res1, "abc1234567");
+    assert!(ltx.contains("\\toprule"));
+    let jld = ws_index::format_provenance_json_ld(&res1, "abc1234567");
+    assert_eq!(jld["@type"], "Dataset");
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
