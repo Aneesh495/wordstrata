@@ -8,10 +8,10 @@ use ws_core::{
 };
 use ws_index::{
     analyze_gap_aware_smoothing, analyze_persistence_survival, compare_cross_corpus_series,
-    SeriesQueryRequest, WordstrataEngine,
+    format_era_latex_table, format_provenance_json_ld, SeriesQueryRequest, WordstrataEngine,
 };
 use ws_ingest::profile_jsonl_stylometry_by_decade;
-use ws_lexicon::{simplified_metaphone, soundex_code};
+use ws_lexicon::{draw_stratified_lexicon_sample, simplified_metaphone, soundex_code};
 
 pub fn run_compare_corpora(
     index_dir: &Path,
@@ -144,5 +144,38 @@ pub fn run_phonetics_probe(index_dir: &Path, term: &str, limit: usize) -> Result
 pub fn run_stylometry_profile(jsonl_path: &Path) -> Result<()> {
     let stats = profile_jsonl_stylometry_by_decade(jsonl_path)?;
     println!("{}", serde_json::to_string_pretty(&stats)?);
+    Ok(())
+}
+
+pub fn run_export_latex(
+    index_dir: &Path,
+    term: &str,
+    corpus: &str,
+    start_year: i16,
+    end_year: i16,
+    json_ld: bool,
+) -> Result<()> {
+    let engine = WordstrataEngine::open(index_dir, 32 * 1024 * 1024)?;
+    let cid = CorpusId::parse(corpus)?;
+    let resp = engine.query_series(&SeriesQueryRequest {
+        term: term.to_string(),
+        corpus: cid,
+        view: QueryView::CaseFoldedSurface,
+        start_year,
+        end_year,
+    })?;
+    let sha = &engine.lexicon().manifest.lexicon_sha256;
+    if json_ld {
+        println!("{}", serde_json::to_string_pretty(&format_provenance_json_ld(&resp, sha))?);
+    } else {
+        println!("{}", format_era_latex_table(&resp, sha));
+    }
+    Ok(())
+}
+
+pub fn run_stratified_sample(index_dir: &Path, per_stratum: usize, seed: u64) -> Result<()> {
+    let engine = WordstrataEngine::open(index_dir, 8 * 1024 * 1024)?;
+    let sample = draw_stratified_lexicon_sample(engine.lexicon(), per_stratum, seed);
+    println!("{}", serde_json::to_string_pretty(&sample)?);
     Ok(())
 }

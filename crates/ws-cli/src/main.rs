@@ -185,6 +185,30 @@ enum Commands {
         #[arg(long)]
         jsonl: PathBuf,
     },
+    /// Export an era summary in publication-ready LaTeX booktabs or JSON-LD format
+    ExportLatex {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        term: String,
+        #[arg(long, default_value = "eng-gb-2020")]
+        corpus: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+        #[arg(long)]
+        json_ld: bool,
+    },
+    /// Draw a deterministic stratified evaluation sample across lexicon frequency bands
+    StratifiedSample {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long, default_value_t = 5)]
+        per_stratum: usize,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+    },
     /// Serve HTTP JSON API and static TypeScript exploration atlas
     Serve {
         #[arg(long, default_value = "data/index")]
@@ -315,6 +339,26 @@ async fn main() -> Result<()> {
             limit,
         } => commands::diagnostics::run_phonetics_probe(&index_dir, &term, limit),
         Commands::Stylometry { jsonl } => commands::diagnostics::run_stylometry_profile(&jsonl),
+        Commands::ExportLatex {
+            index_dir,
+            term,
+            corpus,
+            start_year,
+            end_year,
+            json_ld,
+        } => commands::diagnostics::run_export_latex(
+            &index_dir,
+            &term,
+            &corpus,
+            start_year,
+            end_year,
+            json_ld,
+        ),
+        Commands::StratifiedSample {
+            index_dir,
+            per_stratum,
+            seed,
+        } => commands::diagnostics::run_stratified_sample(&index_dir, per_stratum, seed),
         Commands::Serve {
             index_dir,
             reference_dir,
