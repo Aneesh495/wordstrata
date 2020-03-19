@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { CausalItsPanel } from "./components/CausalItsPanel";
 import { CausalLagPanel } from "./components/CausalLagPanel";
 import { ChangepointBenchPanel } from "./components/ChangepointBenchPanel";
 import { CohortMatrixTable } from "./components/CohortMatrixTable";
@@ -7,8 +8,10 @@ import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { CorpusAuditPanel } from "./components/CorpusAuditPanel";
 import { CorpusComparatorPanel } from "./components/CorpusComparatorPanel";
+import { CorpusTimelineModal } from "./components/CorpusTimelineModal";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
+import { ExportStudioPanel } from "./components/ExportStudioPanel";
 import { ForecastWorkbenchPanel } from "./components/ForecastWorkbenchPanel";
 import { InflectionFamilyPanel } from "./components/InflectionFamilyPanel";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
@@ -535,6 +538,20 @@ export const App: React.FC = () => {
           setSearchInput(t);
           setTerm(t);
         }}
+      />
+
+      <div className="split-panels">
+        <CausalItsPanel seriesResult={queryData?.results[0]} />
+        <CorpusTimelineModal seriesResult={queryData?.results[0]} />
+      </div>
+
+      <ExportStudioPanel
+        queryData={queryData}
+        lexiconSha={lexiconSha}
+        selectedCorpora={selectedCorpora}
+        view={view}
+        startYear={startYear}
+        endYear={endYear}
       />
 
       <StudyExplorerPanel />
