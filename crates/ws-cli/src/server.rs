@@ -12,10 +12,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
-use ws_core::{audit_benford_first_digits, compute_dunning_g2, CorpusId, ObservationStatus, QueryView};
+use ws_core::{
+    audit_benford_first_digits, compute_dunning_g2, compute_register_richness,
+    kolmogorov_smirnov_two_sample, mann_whitney_u, spearman_rank_correlation, CorpusId,
+    ObservationStatus, QueryView,
+};
 use ws_index::{
     analyze_gap_aware_smoothing, analyze_inflection_family, analyze_persistence_survival,
-    compare_cross_corpus_series, evaluate_dsl_expression, query_wildcard_pattern,
+    analyze_pos_distribution, classify_lexical_wave, compare_cross_corpus_series,
+    double_exponential_smooth, era_lift_summary, evaluate_dsl_expression,
+    moving_pearson_correlation, piecewise_bic_breakpoint, query_wildcard_pattern,
     summarize_series_by_era, BatchQueryRequest, SeriesQueryRequest, WordstrataEngine,
 };
 use ws_lexicon::{simplified_metaphone, soundex_code};
@@ -213,6 +219,10 @@ pub async fn serve(
         .route("/api/v1/audit", get(get_corpus_audit))
         .route("/api/v1/compare", get(get_compare))
         .route("/api/v1/phonetics", get(get_phonetics))
+        .route("/api/v1/pos-drift", get(get_pos_drift))
+        .route("/api/v1/lexical-wave", get(get_lexical_wave))
+        .route("/api/v1/register-stats", get(get_register_stats))
+        .route("/api/v1/series-analytics", get(get_series_analytics))
         .route("/api/v1/studies", get(get_studies))
         .with_state(state);
 
@@ -605,4 +615,137 @@ async fn get_phonetics(
         "metaphone": mph,
         "matches": hits,
     }))
+}
+
+#[derive(Deserialize)]
+struct SeriesAnalyticsParams {
+    term: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus_a: String,
+    #[serde(default = "default_analytics_b")]
+    corpus_b: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+fn default_analytics_b() -> String {
+    "eng-us-2020".to_string()
+}
+
+async fn get_series_analytics(
+    State(st): State<AppState>,
+    Query(params): Query<SeriesAnalyticsParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid_a = CorpusId::parse(&params.corpus_a)?;
+    let cid_b = CorpusId::parse(&params.corpus_b)?;
+    let ra = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term.clone(),
+        corpus: cid_a,
+        view: QueryView::CaseFoldedSurface,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let rb = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term.clone(),
+        corpus: cid_b,
+        view: QueryView::CaseFoldedSurface,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let extract = |res: &ws_index::SeriesQueryResponse| -> Vec<f64> {
+        res.series
+            .iter()
+            .filter_map(|r| match r.status {
+                ObservationStatus::Observed { ppm, .. } => Some(ppm),
+                ObservationStatus::MeasurableZero { .. } => Some(0.0),
+                _ => None,
+            })
+            .collect()
+    };
+    let va = extract(&ra);
+    let vb = extract(&rb);
+    let holt = double_exponential_smooth(&ra.series, 0.35, 0.15, 5);
+    let bic = piecewise_bic_breakpoint(&ra.series, 5);
+    let mid = params.start + (params.end - params.start) / 2;
+    let lift = era_lift_summary(&ra.series, params.start, mid);
+    let rolling = moving_pearson_correlation(&ra.series, &rb.series, 10);
+    let mw = mann_whitney_u(&va, &vb);
+    let ks = kolmogorov_smirnov_two_sample(&va, &vb);
+    let n_common = va.len().min(vb.len());
+    let spearman = if n_common >= 3 {
+        spearman_rank_correlation(&va[..n_common], &vb[..n_common])
+    } else {
+        None
+    };
+
+    Ok(Json(serde_json::json!({
+        "term": params.term,
+        "corpus_a": params.corpus_a,
+        "corpus_b": params.corpus_b,
+        "holt": holt,
+        "bic_breakpoint": bic,
+        "era_lift": lift,
+        "rolling_corr": rolling,
+        "mann_whitney": mw,
+        "kolmogorov_smirnov": ks,
+        "spearman": spearman,
+    })))
+}
+
+#[derive(Deserialize)]
+struct PosDriftParams {
+    term: String,
+    #[serde(default = "default_compose_corpus")]
+    corpus: String,
+    #[serde(default = "default_start")]
+    start: i16,
+    #[serde(default = "default_end")]
+    end: i16,
+}
+
+async fn get_pos_drift(
+    State(st): State<AppState>,
+    Query(params): Query<PosDriftParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let report = analyze_pos_distribution(&st.engine, &params.term, cid, params.start, params.end)?;
+    Ok(Json(serde_json::to_value(report)?))
+}
+
+async fn get_lexical_wave(
+    State(st): State<AppState>,
+    Query(params): Query<PosDriftParams>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let resp = st.engine.query_series(&SeriesQueryRequest {
+        term: params.term.clone(),
+        corpus: cid,
+        view: QueryView::CaseFoldedSurface,
+        start_year: params.start,
+        end_year: params.end,
+    })?;
+    let wave = classify_lexical_wave(&resp);
+    Ok(Json(serde_json::to_value(wave)?))
+}
+
+async fn get_register_stats(
+    State(st): State<AppState>,
+    Query(params): Query<CorpusParam>,
+) -> std::result::Result<Json<serde_json::Value>, ApiError> {
+    let cid = CorpusId::parse(&params.corpus)?;
+    let meta = st
+        .engine
+        .get_corpus_meta(cid)
+        .ok_or_else(|| anyhow::anyhow!("corpus not loaded: {cid}"))?;
+    let mut counts = std::collections::BTreeMap::new();
+    for entry in meta.zipf_top_terms.iter().take(params.limit.clamp(10, 500)) {
+        counts.insert(entry.canonical.clone(), entry.total_match_count);
+    }
+    let profile = compute_register_richness(&counts);
+    Ok(Json(serde_json::json!({
+        "corpus": cid.as_str(),
+        "head_terms_sampled": counts.len(),
+        "richness": profile,
+    })))
 }

@@ -4,6 +4,7 @@
 pub mod calendar_spans;
 pub mod canonical_families;
 pub mod checksum;
+pub mod cohort_matrix;
 pub mod compression_bench;
 pub mod corpus_algebra;
 pub mod error;
@@ -14,7 +15,10 @@ pub mod observability;
 pub mod ocr_confusables;
 pub mod provenance;
 pub mod query_dsl;
+pub mod register_metrics;
+pub mod statistical_tests;
 pub mod stats_types;
+pub mod telemetry;
 pub mod token_rules;
 pub mod types;
 pub mod units;
@@ -29,6 +33,10 @@ pub use canonical_families::{
 };
 pub use checksum::{
     crc32_bytes, fnv1a_64, sha256_bytes, sha256_hex, BinaryEnvelopeHeader, ENVELOPE_HEADER_LEN,
+};
+pub use cohort_matrix::{
+    compute_ranked_overlap, compute_vocabulary_turnover, RankedOverlapReport,
+    VocabularyTurnoverSummary,
 };
 pub use compression_bench::{
     decode_signed_delta_stream, decode_uleb128, encode_signed_delta_stream, encode_uleb128,
@@ -58,9 +66,17 @@ pub use provenance::{
     QueryProvenanceCertificate,
 };
 pub use query_dsl::{parse_dsl_expr, view_for_dsl_term, BinaryOp, DslExpr, DslTermSpec};
+pub use register_metrics::{compute_register_richness, hellinger_distance, RegisterRichnessProfile};
+pub use statistical_tests::{
+    average_ranks_with_ties, chi_square_sf, erfc_approx, fisher_exact_2x2,
+    kolmogorov_smirnov_two_sample, kruskal_wallis_h, ln_gamma, mann_whitney_u,
+    normal_two_sided_p, spearman_rank_correlation, FisherExactResult, KolmogorovSmirnovResult,
+    KruskalWallisResult, MannWhitneyResult, SpearmanResult,
+};
 pub use stats_types::{
     audit_benford_first_digits, empirical_quantile, BenfordAuditResult, OnlineMoments,
 };
+pub use telemetry::{LatencyHistogram, LatencySnapshot, MemoryBudgetGuard, MemoryBudgetStatus, RingAuditLog};
 pub use token_rules::{
     expand_historical_variants, is_standard_abbreviation, modernize_archaic_orthography,
     ArchaicNormalizationResult, ArchaicRule,

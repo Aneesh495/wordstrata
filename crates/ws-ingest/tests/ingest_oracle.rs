@@ -271,4 +271,22 @@ fn raw_tokenizer_and_deterministic_recount_oracle() {
     assert!(tb.try_acquire(1.0));
     assert!(tb.try_acquire(1.0));
     assert!(!tb.try_acquire(1.0));
+
+    let mut v3m = ws_ingest::V3ParseMetrics::default();
+    let clean_row = parse_v3_line("freedom\t1950,200,50\t1960,250,60", &mut v3m).unwrap();
+    let mut val = ws_ingest::NgramStreamValidator::default();
+    assert!(val.validate_row(&clean_row));
+    let mut bad = clean_row.clone();
+    bad.points.push(ws_ingest::V3YearPoint {
+        year: 1850,
+        match_count: 100,
+        volume_count: 0,
+        anomaly_vol_gt_match: false,
+    });
+    assert!(!val.validate_row(&bad));
+    let vsum = val.finish();
+    assert_eq!(vsum.rows_validated, 2);
+    assert_eq!(vsum.rows_flagged, 1);
+    assert_eq!(vsum.violations.non_monotonic_years, 1);
+    assert_eq!(vsum.violations.zero_volume_with_matches, 1);
 }

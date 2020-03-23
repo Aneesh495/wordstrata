@@ -209,6 +209,47 @@ enum Commands {
         #[arg(long, default_value_t = 42)]
         seed: u64,
     },
+    /// Compute native Rust hypothesis tests, BIC breaks, Holt smoothing, and rolling correlations
+    CohortStats {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        terms: String,
+        #[arg(long, default_value = "eng-us-2020")]
+        corpus_a: String,
+        #[arg(long, default_value = "eng-gb-2020")]
+        corpus_b: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+    },
+    /// Verify every corpus metadata header and shard sort/checksum invariant below an index root
+    VerifyIndex {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Stream multi-term / multi-corpus series export with SHA-256 checksum manifest
+    BatchExport {
+        #[arg(long, default_value = "data/index")]
+        index_dir: PathBuf,
+        #[arg(long)]
+        terms: String,
+        #[arg(long, default_value = "eng-us-2020,eng-gb-2020")]
+        corpora: String,
+        #[arg(long, default_value = "case_folded")]
+        view: String,
+        #[arg(long, default_value_t = 1800)]
+        start_year: i16,
+        #[arg(long, default_value_t = 2019)]
+        end_year: i16,
+        #[arg(long, default_value = "csv")]
+        format: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Serve HTTP JSON API and static TypeScript exploration atlas
     Serve {
         #[arg(long, default_value = "data/index")]
@@ -359,6 +400,31 @@ async fn main() -> Result<()> {
             per_stratum,
             seed,
         } => commands::diagnostics::run_stratified_sample(&index_dir, per_stratum, seed),
+        Commands::CohortStats {
+            index_dir,
+            terms,
+            corpus_a,
+            corpus_b,
+            start_year,
+            end_year,
+        } => commands::study_runner::run_cohort_stats(
+            &index_dir, &terms, &corpus_a, &corpus_b, start_year, end_year,
+        ),
+        Commands::VerifyIndex { index_dir, out } => {
+            commands::study_runner::run_verify_index(&index_dir, out.as_deref())
+        }
+        Commands::BatchExport {
+            index_dir,
+            terms,
+            corpora,
+            view,
+            start_year,
+            end_year,
+            format,
+            out,
+        } => commands::study_runner::run_batch_export(
+            &index_dir, &terms, &corpora, &view, start_year, end_year, &format, &out,
+        ),
         Commands::Serve {
             index_dir,
             reference_dir,
