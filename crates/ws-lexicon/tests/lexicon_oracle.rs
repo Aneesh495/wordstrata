@@ -185,4 +185,11 @@ fn wordnet_domains_and_front_coded_table_oracle() {
     assert!(!strata.is_empty());
     let draw = ws_lexicon::draw_stratified_lexicon_sample(&snap2, 2, 123);
     assert!(!draw.is_empty());
+
+    let mut aug = snap2.clone();
+    if let Some(first) = aug.entries.first_mut() {
+        first.canonical = "may".to_string();
+    }
+    let audit = ws_lexicon::audit_lexicon_ambiguity(&aug, 10);
+    assert!(audit.high_case_collision_terms >= 1);
 }

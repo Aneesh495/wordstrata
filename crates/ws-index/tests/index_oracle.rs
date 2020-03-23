@@ -432,5 +432,40 @@ fn end_to_end_index_build_query_cache_and_multi_corpus_oracle() {
     let jld = ws_index::format_provenance_json_ld(&res1, "abc1234567");
     assert_eq!(jld["@type"], "Dataset");
 
+    // Verify time_series_ops + streaming batch_export + partition verifier
+    let holt = ws_index::double_exponential_smooth(&res1.series, 0.35, 0.15, 2);
+    assert!(!holt.points.is_empty());
+    let csv_out = tmp.join("panel.csv");
+    let manifest = ws_index::stream_batch_export(
+        &engine,
+        &["color".into(), "colour".into()],
+        &[CorpusId::EngUs2020],
+        QueryView::CaseFoldedSurface,
+        1950,
+        1951,
+        ws_index::BatchExportFormat::Csv,
+        &csv_out,
+    )
+    .unwrap();
+    assert_eq!(manifest.terms_exported, 2);
+    assert_eq!(manifest.payload_sha256.len(), 64);
+
+    let ver = ws_index::verify_all_corpus_partitions(&tmp).unwrap();
+    assert!(ver.all_clean);
+    assert!(!ver.corpora_verified.is_empty());
+
+    let pos_rep = ws_index::analyze_pos_distribution(
+        &engine,
+        "color",
+        CorpusId::EngUs2020,
+        1948,
+        1952,
+    )
+    .unwrap();
+    assert_eq!(pos_rep.dominant_pos.as_deref(), Some("NOUN"));
+
+    let wave = ws_index::classify_lexical_wave(&res1);
+    assert_eq!(wave.term, "color");
+
     let _ = std::fs::remove_dir_all(&tmp);
 }

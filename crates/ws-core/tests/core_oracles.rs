@@ -348,3 +348,68 @@ fn ocr_confusables_provenance_and_stats_oracles() {
     let span = ws_core::YearInterval::clamp_valid(1400, 1900).unwrap();
     assert_eq!(span.start_year, ws_core::MIN_VALID_YEAR);
 }
+
+#[test]
+fn statistical_tests_and_telemetry_oracles() {
+    let a = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let b = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0];
+    let mw = ws_core::mann_whitney_u(&a, &b).unwrap();
+    assert_eq!(mw.u_stat, 0.0);
+    assert!(mw.p_value < 0.01);
+    assert!(mw.rank_biserial_r < -0.9);
+
+    let ks = ws_core::kolmogorov_smirnov_two_sample(&a, &b).unwrap();
+    assert!((ks.d_statistic - 1.0).abs() < 1e-9);
+    assert!(ks.p_value < 0.01);
+
+    let fisher = ws_core::fisher_exact_2x2(18, 2, 3, 17);
+    assert!(fisher.p_value < 1e-4);
+    assert!(fisher.odds_ratio > 20.0);
+
+    let sp = ws_core::spearman_rank_correlation(&a, &b).unwrap();
+    assert!((sp.rho - 1.0).abs() < 1e-9);
+
+    let kw = ws_core::kruskal_wallis_h(&[&a, &b]).unwrap();
+    assert!(kw.h_stat > 7.5);
+    assert!(kw.p_value < 0.01);
+
+    let mut hist = ws_core::LatencyHistogram::new();
+    for v in [120, 400, 800, 1200, 5000, 22_000] {
+        hist.record_us(v);
+    }
+    let snap = hist.snapshot();
+    assert_eq!(snap.count, 6);
+    assert!(snap.p95_us >= 5000);
+
+    let mut guard = ws_core::MemoryBudgetGuard::new(2048, 4096);
+    assert!(guard.try_reserve(2500));
+    assert!(guard.should_evict());
+    assert!(!guard.try_reserve(2000));
+    guard.record_eviction(500);
+    assert_eq!(guard.status().evictions_triggered, 1);
+
+    let list_a = vec!["the".into(), "and".into(), "computer".into(), "freedom".into()];
+    let list_b = vec!["the".into(), "computer".into(), "and".into(), "algorithm".into()];
+    let rbo = ws_core::compute_ranked_overlap(&list_a, &list_b, 0.85);
+    assert!(rbo.rbo_score > 0.7 && rbo.rbo_score < 1.0);
+    assert_eq!(rbo.shared_count, 3);
+
+    let p_set: std::collections::BTreeSet<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+    let c_set: std::collections::BTreeSet<String> = ["b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
+    let turn = ws_core::compute_vocabulary_turnover("1950-1960", &p_set, &c_set);
+    assert_eq!(turn.births, 2);
+    assert_eq!(turn.deaths, 1);
+    assert_eq!(turn.retained, 2);
+
+    let mut freqs = std::collections::BTreeMap::new();
+    freqs.insert("the".into(), 50u64);
+    freqs.insert("freedom".into(), 20u64);
+    freqs.insert("unique".into(), 1u64);
+    freqs.insert("rare".into(), 1u64);
+    let rich = ws_core::compute_register_richness(&freqs);
+    assert_eq!(rich.unique_types_v, 4);
+    assert_eq!(rich.hapax_legomena_v1, 2);
+    assert!(rich.shannon_entropy_bits > 1.0);
+    assert!(ws_core::hellinger_distance(&[0.5, 0.5], &[0.5, 0.5]) < 1e-9);
+    assert!(ws_core::hellinger_distance(&[1.0, 0.0], &[0.0, 1.0]) > 0.99);
+}

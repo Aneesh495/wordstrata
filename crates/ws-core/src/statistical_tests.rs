@@ -1,0 +1,501 @@
+//! Non-parametric, exact contingency, and rank-based hypothesis tests for
+//! diachronic corpus linguistics without external numeric dependencies.
+
+use serde::{Deserialize, Serialize};
+
+/// Result of a two-sample Mann-Whitney U rank-sum test with tie correction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MannWhitneyResult {
+    pub n_a: usize,
+    pub n_b: usize,
+    pub u_stat: f64,
+    pub z_score: f64,
+    pub p_value: f64,
+    pub rank_biserial_r: f64,
+    pub median_a: f64,
+    pub median_b: f64,
+}
+
+/// Result of a two-sample Kolmogorov-Smirnov distributional equality test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KolmogorovSmirnovResult {
+    pub n_a: usize,
+    pub n_b: usize,
+    pub d_statistic: f64,
+    pub critical_point: f64,
+    pub p_value: f64,
+}
+
+/// Result of an exact two-sided 2x2 Fisher hypergeometric contingency test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FisherExactResult {
+    pub table: [u64; 4],
+    pub p_value: f64,
+    pub odds_ratio: f64,
+    pub log_odds_ratio: f64,
+    pub ci95_low: f64,
+    pub ci95_high: f64,
+}
+
+/// Result of Spearman rank correlation across paired observations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpearmanResult {
+    pub n: usize,
+    pub rho: f64,
+    pub t_stat: f64,
+    pub p_value: f64,
+}
+
+/// Result of a k-sample Kruskal-Wallis H omnibus rank test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KruskalWallisResult {
+    pub k_groups: usize,
+    pub total_n: usize,
+    pub df: usize,
+    pub h_stat: f64,
+    pub tie_correction: f64,
+    pub p_value: f64,
+    pub eta_squared: f64,
+}
+
+/// Lanczos log-gamma approximation accurate to ~1e-13 for all positive reals.
+pub fn ln_gamma(z: f64) -> f64 {
+    const COEFFS: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    if z < 0.5 {
+        let sin_pi_z = (std::f64::consts::PI * z).sin();
+        return std::f64::consts::PI.ln() - sin_pi_z.abs().ln() - ln_gamma(1.0 - z);
+    }
+    let zm1 = z - 1.0;
+    let mut x = COEFFS[0];
+    for (idx, c) in COEFFS.iter().enumerate().skip(1) {
+        x += c / (zm1 + idx as f64);
+    }
+    let t = zm1 + 7.5;
+    0.5 * (2.0 * std::f64::consts::PI).ln() + (zm1 + 0.5) * t.ln() - t + x.ln()
+}
+
+/// Evaluates log(n!) cleanly via exact summation for small integers and `ln_gamma` above.
+fn ln_factorial(n: u64) -> f64 {
+    if n <= 1 {
+        return 0.0;
+    }
+    if n <= 32 {
+        let mut acc = 0.0;
+        for k in 2..=n {
+            acc += (k as f64).ln();
+        }
+        return acc;
+    }
+    ln_gamma((n + 1) as f64)
+}
+
+/// Complementary error function `erfc(x)` using Chebyshev / Abramowitz-Stegun expansion.
+pub fn erfc_approx(x: f64) -> f64 {
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let poly = t
+        * (-z * z - 1.265_512_23
+            + t * (1.000_023_68
+                + t * (0.374_091_96
+                    + t * (0.096_784_18
+                        + t * (-0.186_288_06
+                            + t * (0.278_868_07
+                                + t * (-1.135_203_98
+                                    + t * (1.488_515_87
+                                        + t * (-0.822_152_23 + t * 0.170_872_77)))))))))
+        .exp();
+    if x >= 0.0 {
+        poly.clamp(0.0, 2.0)
+    } else {
+        (2.0 - poly).clamp(0.0, 2.0)
+    }
+}
+
+/// Two-sided normal survival probability `P(|Z| >= |z|)`.
+pub fn normal_two_sided_p(z: f64) -> f64 {
+    erfc_approx(z.abs() / std::f64::consts::SQRT_2).clamp(0.0, 1.0)
+}
+
+/// Upper regularized incomplete gamma `Q(a, x) = Gamma(a, x) / Gamma(a)` for chi-square survival.
+pub fn chi_square_sf(x: f64, df: usize) -> f64 {
+    if x <= 0.0 || df == 0 {
+        return 1.0;
+    }
+    let a = 0.5 * (df as f64);
+    let half_x = 0.5 * x;
+    if half_x < a + 1.0 {
+        // Power series for lower regularized gamma P(a, x)
+        let mut ap = a;
+        let mut sum = 1.0 / a;
+        let mut del = sum;
+        for _ in 0..200 {
+            ap += 1.0;
+            del *= half_x / ap;
+            sum += del;
+            if del.abs() <= sum.abs() * 1e-13 {
+                break;
+            }
+        }
+        let log_pref = -half_x + a * half_x.ln() - ln_gamma(a);
+        let p = (sum * log_pref.exp()).clamp(0.0, 1.0);
+        (1.0 - p).clamp(0.0, 1.0)
+    } else {
+        // Modified Lentz continued fraction for upper Q(a, x)
+        let tiny = 1e-30;
+        let mut b = half_x + 1.0 - a;
+        let mut c = 1.0 / tiny;
+        let mut d = if b.abs() < tiny { 1.0 / tiny } else { 1.0 / b };
+        let mut h = d;
+        for i in 1..=200 {
+            let an = -(i as f64) * ((i as f64) - a);
+            b += 2.0;
+            d = an * d + b;
+            if d.abs() < tiny {
+                d = tiny;
+            }
+            c = b + an / c;
+            if c.abs() < tiny {
+                c = tiny;
+            }
+            d = 1.0 / d;
+            let del = d * c;
+            h *= del;
+            if (del - 1.0).abs() <= 1e-13 {
+                break;
+            }
+        }
+        let log_pref = -half_x + a * half_x.ln() - ln_gamma(a);
+        (log_pref.exp() * h).clamp(0.0, 1.0)
+    }
+}
+
+/// Computes sample median on a non-empty slice of finite floats.
+fn slice_median(vals: &[f64]) -> f64 {
+    let mut clean: Vec<f64> = vals.iter().copied().filter(|v| v.is_finite()).collect();
+    if clean.is_empty() {
+        return 0.0;
+    }
+    clean.sort_by(|a, b| a.total_cmp(b));
+    let mid = clean.len() / 2;
+    if clean.len() % 2 == 1 {
+        clean[mid]
+    } else {
+        0.5 * (clean[mid - 1] + clean[mid])
+    }
+}
+
+/// Assigns average ranks (1-based) to arbitrary values and returns `(ranks, tie_sum)` where
+/// `tie_sum = sum(t^3 - t)` across tie groups.
+pub fn average_ranks_with_ties(values: &[f64]) -> (Vec<f64>, f64) {
+    let n = values.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| values[i].total_cmp(&values[j]));
+    let mut ranks = vec![0.0_f64; n];
+    let mut tie_sum = 0.0_f64;
+    let mut i = 0;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && values[order[j]] == values[order[i]] {
+            j += 1;
+        }
+        let count = (j - i) as f64;
+        if j - i > 1 {
+            tie_sum += count * count * count - count;
+        }
+        let avg_rank = 0.5 * ((i + 1) as f64 + j as f64);
+        for &idx in &order[i..j] {
+            ranks[idx] = avg_rank;
+        }
+        i = j;
+    }
+    (ranks, tie_sum)
+}
+
+/// Two-sample Mann-Whitney U test comparing independent finite observations in `a` and `b`.
+pub fn mann_whitney_u(a: &[f64], b: &[f64]) -> Option<MannWhitneyResult> {
+    let clean_a: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
+    let clean_b: Vec<f64> = b.iter().copied().filter(|v| v.is_finite()).collect();
+    let n1 = clean_a.len();
+    let n2 = clean_b.len();
+    if n1 == 0 || n2 == 0 {
+        return None;
+    }
+    let mut combined = Vec::with_capacity(n1 + n2);
+    combined.extend_from_slice(&clean_a);
+    combined.extend_from_slice(&clean_b);
+    let (ranks, tie_sum) = average_ranks_with_ties(&combined);
+    let r1: f64 = ranks[..n1].iter().sum();
+    let nf1 = n1 as f64;
+    let nf2 = n2 as f64;
+    let total_n = (n1 + n2) as f64;
+    let u1 = r1 - 0.5 * nf1 * (nf1 + 1.0);
+    let u2 = nf1 * nf2 - u1;
+    let u_stat = u1.min(u2);
+
+    let mu = 0.5 * nf1 * nf2;
+    let tie_factor = if total_n > 1.0 {
+        (total_n.powi(3) - total_n - tie_sum) / (12.0 * total_n * (total_n - 1.0))
+    } else {
+        0.0
+    };
+    let sigma = (nf1 * nf2 * tie_factor.max(0.0)).sqrt();
+    let z = if sigma > 0.0 {
+        ((u1 - mu).abs() - 0.5).max(0.0) / sigma
+    } else {
+        0.0
+    };
+    let p_value = if sigma > 0.0 {
+        normal_two_sided_p(z)
+    } else {
+        1.0
+    };
+    let rank_biserial_r = (2.0 * u1) / (nf1 * nf2) - 1.0;
+
+    Some(MannWhitneyResult {
+        n_a: n1,
+        n_b: n2,
+        u_stat,
+        z_score: if u1 >= mu { z } else { -z },
+        p_value,
+        rank_biserial_r,
+        median_a: slice_median(&clean_a),
+        median_b: slice_median(&clean_b),
+    })
+}
+
+/// Two-sample Kolmogorov-Smirnov test comparing empirical CDFs of `a` and `b`.
+pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovSmirnovResult> {
+    let mut sa: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut sb: Vec<f64> = b.iter().copied().filter(|v| v.is_finite()).collect();
+    if sa.is_empty() || sb.is_empty() {
+        return None;
+    }
+    sa.sort_by(|x, y| x.total_cmp(y));
+    sb.sort_by(|x, y| x.total_cmp(y));
+
+    let na = sa.len();
+    let nb = sb.len();
+    let mut ia = 0usize;
+    let mut ib = 0usize;
+    let mut max_d = 0.0_f64;
+    let mut crit_x = sa[0];
+
+    while ia < na || ib < nb {
+        let next_x = match (sa.get(ia), sb.get(ib)) {
+            (Some(&va), Some(&vb)) => va.min(vb),
+            (Some(&va), None) => va,
+            (None, Some(&vb)) => vb,
+            (None, None) => break,
+        };
+        while ia < na && sa[ia] <= next_x {
+            ia += 1;
+        }
+        while ib < nb && sb[ib] <= next_x {
+            ib += 1;
+        }
+        let diff = ((ia as f64) / (na as f64) - (ib as f64) / (nb as f64)).abs();
+        if diff > max_d {
+            max_d = diff;
+            crit_x = next_x;
+        }
+    }
+
+    let en = ((na as f64) * (nb as f64) / ((na + nb) as f64)).sqrt();
+    let lambda = (en + 0.12 + 0.11 / en) * max_d;
+    let p_value = if lambda <= 0.0 {
+        1.0
+    } else {
+        let mut sum = 0.0_f64;
+        for k in 1..=100 {
+            let kf = k as f64;
+            let term = (-2.0 * kf * kf * lambda * lambda).exp();
+            if k % 2 == 1 {
+                sum += term;
+            } else {
+                sum -= term;
+            }
+            if term < 1e-12 {
+                break;
+            }
+        }
+        (2.0 * sum).clamp(0.0, 1.0)
+    };
+
+    Some(KolmogorovSmirnovResult {
+        n_a: na,
+        n_b: nb,
+        d_statistic: max_d,
+        critical_point: crit_x,
+        p_value,
+    })
+}
+
+/// Exact two-sided Fisher hypergeometric test for 2x2 table `[a, b; c, d]`.
+pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
+    let row1 = a + b;
+    let row2 = c + d;
+    let col1 = a + c;
+    let total = row1 + row2;
+
+    let hyper_prob = |k: u64| -> f64 {
+        let b1 = col1 - k;
+        let b2 = row1 - k;
+        let d2 = row2 - (col1 - k);
+        let ln_num = ln_factorial(row1)
+            + ln_factorial(row2)
+            + ln_factorial(col1)
+            + ln_factorial(b + d);
+        let ln_den = ln_factorial(total)
+            + ln_factorial(k)
+            + ln_factorial(b2)
+            + ln_factorial(b1)
+            + ln_factorial(d2);
+        (ln_num - ln_den).exp()
+    };
+
+    let p_obs = hyper_prob(a);
+    let k_min = col1.saturating_sub(row2);
+    let k_max = row1.min(col1);
+    let mut p_sum = 0.0_f64;
+    for k in k_min..=k_max {
+        let p = hyper_prob(k);
+        if p <= p_obs * (1.0 + 1e-12) {
+            p_sum += p;
+        }
+    }
+
+    // Haldane-Anscombe 0.5 correction for finite log-odds confidence interval
+    let ha = a as f64 + 0.5;
+    let hb = b as f64 + 0.5;
+    let hc = c as f64 + 0.5;
+    let hd = d as f64 + 0.5;
+    let log_or = (ha * hd).ln() - (hb * hc).ln();
+    let se = (1.0 / ha + 1.0 / hb + 1.0 / hc + 1.0 / hd).sqrt();
+    let raw_or = if b == 0 || c == 0 {
+        (ha * hd) / (hb * hc)
+    } else {
+        (a as f64 * d as f64) / (b as f64 * c as f64)
+    };
+
+    FisherExactResult {
+        table: [a, b, c, d],
+        p_value: p_sum.clamp(0.0, 1.0),
+        odds_ratio: raw_or,
+        log_odds_ratio: log_or,
+        ci95_low: (log_or - 1.959_963_98 * se).exp(),
+        ci95_high: (log_or + 1.959_963_98 * se).exp(),
+    }
+}
+
+/// Computes Spearman rank correlation and two-sided normal/t-like p-value on finite pairs.
+pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult> {
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for (&xv, &yv) in x.iter().zip(y.iter()) {
+        if xv.is_finite() && yv.is_finite() {
+            xs.push(xv);
+            ys.push(yv);
+        }
+    }
+    let n = xs.len();
+    if n < 3 {
+        return None;
+    }
+    let (rx, _) = average_ranks_with_ties(&xs);
+    let (ry, _) = average_ranks_with_ties(&ys);
+    let mean_r = 0.5 * ((n + 1) as f64);
+    let mut num = 0.0_f64;
+    let mut dx2 = 0.0_f64;
+    let mut dy2 = 0.0_f64;
+    for i in 0..n {
+        let ax = rx[i] - mean_r;
+        let ay = ry[i] - mean_r;
+        num += ax * ay;
+        dx2 += ax * ax;
+        dy2 += ay * ay;
+    }
+    if dx2 <= 0.0 || dy2 <= 0.0 {
+        return Some(SpearmanResult {
+            n,
+            rho: 0.0,
+            t_stat: 0.0,
+            p_value: 1.0,
+        });
+    }
+    let rho = (num / (dx2 * dy2).sqrt()).clamp(-1.0, 1.0);
+    let denom = (1.0 - rho * rho).max(1e-12);
+    let t_stat = rho * ((n as f64 - 2.0) / denom).sqrt();
+    // Use asymptotic chi2 on z^2 * (n-3) / Fisher z when n >= 10, t-ish fallback otherwise
+    let z = 0.5 * ((1.0 + rho) / (1.0 - rho).max(1e-12)).ln() * ((n as f64) - 3.0).max(1.0).sqrt();
+    let p_value = if (1.0 - rho.abs()) < 1e-12 {
+        0.0
+    } else if n >= 10 {
+        normal_two_sided_p(z)
+    } else {
+        normal_two_sided_p(t_stat)
+    };
+    Some(SpearmanResult {
+        n,
+        rho,
+        t_stat,
+        p_value,
+    })
+}
+
+/// Multi-group Kruskal-Wallis H test across k >= 2 groups with exact tie adjustment.
+pub fn kruskal_wallis_h(groups: &[&[f64]]) -> Option<KruskalWallisResult> {
+    let mut clean_groups: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
+    for g in groups {
+        let filtered: Vec<f64> = g.iter().copied().filter(|v| v.is_finite()).collect();
+        if filtered.is_empty() {
+            return None;
+        }
+        clean_groups.push(filtered);
+    }
+    if clean_groups.len() < 2 {
+        return None;
+    }
+    let total_n: usize = clean_groups.iter().map(|g| g.len()).sum();
+    if total_n <= clean_groups.len() {
+        return None;
+    }
+    let mut combined = Vec::with_capacity(total_n);
+    for g in &clean_groups {
+        combined.extend_from_slice(g);
+    }
+    let (ranks, tie_sum) = average_ranks_with_ties(&combined);
+    let n_f = total_n as f64;
+    let mut sum_sq_over_ni = 0.0_f64;
+    let mut cursor = 0usize;
+    for g in &clean_groups {
+        let r_sum: f64 = ranks[cursor..cursor + g.len()].iter().sum();
+        sum_sq_over_ni += (r_sum * r_sum) / (g.len() as f64);
+        cursor += g.len();
+    }
+    let raw_h = (12.0 / (n_f * (n_f + 1.0))) * sum_sq_over_ni - 3.0 * (n_f + 1.0);
+    let denom = 1.0 - tie_sum / (n_f.powi(3) - n_f);
+    let tie_correction = if denom > 1e-12 { denom } else { 1.0 };
+    let h_stat = (raw_h / tie_correction).max(0.0);
+    let df = clean_groups.len() - 1;
+    let p_value = chi_square_sf(h_stat, df);
+    let eta_squared = ((h_stat - df as f64) / (n_f - clean_groups.len() as f64)).clamp(0.0, 1.0);
+    Some(KruskalWallisResult {
+        k_groups: clean_groups.len(),
+        total_n,
+        df,
+        h_stat,
+        tie_correction,
+        p_value,
+        eta_squared,
+    })
+}
