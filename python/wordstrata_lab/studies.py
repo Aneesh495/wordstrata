@@ -39,8 +39,11 @@ from .models_sequence import (
     train_and_evaluate_sequence,
 )
 from .models_sparse import compare_window_lengths, empirical_bayes_shrinkage, fit_hurdle_poisson_offset
+from .data_cards import write_documentation_suite
+from .report_builder import write_extended_study_reports
 from .report_charts import generate_study_figures
 from .sensitivity_matrix import run_window_sensitivity_grid
+from .study_extensions import run_extended_studies
 from .survival_adoption import fit_logistic_adoption_scurve
 from .time_series_diag import mann_kendall_sen, run_serial_diagnostics
 
@@ -479,10 +482,19 @@ def run_all_studies(
         "hypotheses_fdr": hyp_outcomes,
     }
 
+    bundle["extended_studies"] = run_extended_studies(
+        series_cache=series_cache,
+        available_corpora=available_corpora,
+        gbooks_corpora=gbooks_corpora,
+        profile=profile,
+    )
     fig_paths = generate_study_figures(bundle, out_dir / "figures")
     bundle["generated_figures"] = [str(p.relative_to(out_dir)) for p in fig_paths]
-    (out_dir / "studies_summary.json").write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    summary_path = out_dir / "studies_summary.json"
+    summary_path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
     _write_study_and_thesis_docs(paths.root, bundle)
+    write_extended_study_reports(paths.root, bundle)
+    write_documentation_suite(paths.root / "docs", paths.index_dir, summary_path)
     return bundle
 
 
