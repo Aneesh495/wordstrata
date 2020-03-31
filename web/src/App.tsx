@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { AnomalyAuditPanel } from "./components/AnomalyAuditPanel";
 import { CausalItsPanel } from "./components/CausalItsPanel";
 import { CausalLagPanel } from "./components/CausalLagPanel";
 import { ChangepointBenchPanel } from "./components/ChangepointBenchPanel";
@@ -8,21 +9,29 @@ import { CohortSurvivalPanel } from "./components/CohortSurvivalPanel";
 import { CompositionLabPanel } from "./components/CompositionLabPanel";
 import { CorpusAuditPanel } from "./components/CorpusAuditPanel";
 import { CorpusComparatorPanel } from "./components/CorpusComparatorPanel";
+import { CorpusHealthBar } from "./components/CorpusHealthBar";
 import { CorpusTimelineModal } from "./components/CorpusTimelineModal";
 import { DenominatorAuditPanel } from "./components/DenominatorAuditPanel";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
+import { EventStudyPanel } from "./components/EventStudyPanel";
 import { ExportStudioPanel } from "./components/ExportStudioPanel";
 import { ForecastWorkbenchPanel } from "./components/ForecastWorkbenchPanel";
 import { InflectionFamilyPanel } from "./components/InflectionFamilyPanel";
+import { LexicalMetricsCard } from "./components/LexicalMetricsCard";
+import { LexicalWavePanel } from "./components/LexicalWavePanel";
 import { MissingnessHeatmap } from "./components/MissingnessHeatmap";
 import { OcrLatticePanel } from "./components/OcrLatticePanel";
 import { PhoneticVariantsPanel } from "./components/PhoneticVariantsPanel";
 import { PosComparisonPanel } from "./components/PosComparisonPanel";
+import { PosDriftPanel } from "./components/PosDriftPanel";
 import { ProvenanceComparePanel } from "./components/ProvenanceComparePanel";
 import { SmallMultiplesPanel } from "./components/SmallMultiplesPanel";
 import { SpellingNetworkPanel } from "./components/SpellingNetworkPanel";
+import { SpilloverNetworkPanel } from "./components/SpilloverNetworkPanel";
 import { StudyExplorerPanel } from "./components/StudyExplorerPanel";
+import { SurvivalCurvePanel } from "./components/SurvivalCurvePanel";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
+import { TurnoverRboPanel } from "./components/TurnoverRboPanel";
 import { WildcardExplorerPanel } from "./components/WildcardExplorerPanel";
 import { ZipfAndCategoryPanel } from "./components/ZipfAndCategoryPanel";
 import { ZipfMandelbrotPanel } from "./components/ZipfMandelbrotPanel";
@@ -492,15 +501,24 @@ export const App: React.FC = () => {
 
       <div className="split-panels">
         <CorpusAuditPanel corpus={primaryCorpus} />
-        <ZipfMandelbrotPanel
-          corpus={primaryCorpus}
-          zipf={zipf}
+        <TurnoverRboPanel
+          corpusA={primaryCorpus}
+          corpusB={secondaryCorpus}
           onSelectTerm={(t) => {
             setSearchInput(t);
             setTerm(t);
           }}
         />
       </div>
+
+      <ZipfMandelbrotPanel
+        corpus={primaryCorpus}
+        zipf={zipf}
+        onSelectTerm={(t) => {
+          setSearchInput(t);
+          setTerm(t);
+        }}
+      />
 
       <div className="split-panels">
         <CorpusComparatorPanel
@@ -544,6 +562,35 @@ export const App: React.FC = () => {
         <CausalItsPanel seriesResult={queryData?.results[0]} />
         <CorpusTimelineModal seriesResult={queryData?.results[0]} />
       </div>
+
+      <div className="split-panels">
+        <SpilloverNetworkPanel queryData={queryData} />
+        <SurvivalCurvePanel queryData={queryData} />
+      </div>
+
+      <div className="split-panels">
+        <PosDriftPanel
+          term={term}
+          corpus={primaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+        />
+        <EventStudyPanel queryData={queryData} />
+      </div>
+
+      <div className="split-panels">
+        <AnomalyAuditPanel queryData={queryData} />
+        <LexicalWavePanel
+          term={term}
+          corpus={primaryCorpus}
+          startYear={startYear}
+          endYear={endYear}
+        />
+      </div>
+
+      <LexicalMetricsCard queryData={queryData} />
+
+      <CorpusHealthBar corpus={primaryCorpus} />
 
       <ExportStudioPanel
         queryData={queryData}

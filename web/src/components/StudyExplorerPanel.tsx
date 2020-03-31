@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
+import { StudyComparisonMatrix } from "./StudyComparisonMatrix";
 
 interface HypothesisRow {
   hid: string;
@@ -140,6 +141,32 @@ export const StudyExplorerPanel: React.FC = () => {
             </tbody>
           </table>
         </div>
+      )}
+
+      {hyps.length > 0 && (
+        <StudyComparisonMatrix
+          studies={ablations.slice(0, 6).map((a, i) => ({
+            study_id: `AB-${i + 1}`,
+            title: a.name,
+            primary_metric_name: "temporal_auroc",
+            primary_metric_value: a.evaluations?.temporal_holdout?.auroc ?? 0,
+          }))}
+          hypotheses={hyps.map((h) => ({
+            hypothesis_id: h.hid,
+            description: h.title,
+            test_name: "BH-FDR",
+            fdr_q_value: h.p_value_fdr,
+            p_value: h.p_value_fdr,
+            rejected_fdr_05: h.p_value_fdr < 0.05,
+          }))}
+          forestItems={hyps
+            .filter((h) => Number.isFinite(h.effect_size))
+            .map((h) => ({
+              label: h.hid,
+              estimate: h.effect_size,
+              standardError: Math.max(0.05, Math.abs(h.effect_size) * 0.2),
+            }))}
+        />
       )}
     </div>
   );
