@@ -1,9 +1,0 @@
-LICENSE
-README.md
-pyproject.toml
-python/wordstrata_lab/__init__.py
-python/wordstrata_lab.egg-info/PKG-INFO
-python/wordstrata_lab.egg-info/SOURCES.txt
-python/wordstrata_lab.egg-info/dependency_links.txt
-python/wordstrata_lab.egg-info/requires.txt
-python/wordstrata_lab.egg-info/top_level.txt
