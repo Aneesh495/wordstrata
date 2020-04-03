@@ -2292,6 +2292,7 @@ dependencies = [
  "ws-core",
  "ws-lexicon",
  "zip",
+ "zstd",
 ]
 
 [[package]]
