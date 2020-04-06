@@ -36,7 +36,7 @@ export const CohortMatrixTable: React.FC<Props> = ({
         BENCHMARK_COHORT.map((term) => ({
           term,
           corpus,
-          view: "case_folded",
+          view: "case_folded_surface",
           start_year: startYear,
           end_year: endYear,
         })),

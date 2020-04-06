@@ -23,6 +23,14 @@ def write_extended_study_reports(root: pathlib.Path, bundle: dict[str, Any]) -> 
     ext = bundle.get("extended_studies", {})
     written: list[pathlib.Path] = []
 
+    lex_man = bundle.get("lexicon_manifest", {})
+    lex_inner = lex_man.get("manifest", {}) if isinstance(lex_man.get("manifest"), dict) else lex_man
+    lex_sha = (
+        lex_inner.get("lexicon_sha256")
+        or lex_man.get("lexicon_sha256")
+        or lex_man.get("wordnet_sha256", "")
+    )
+
     specs = [
         (
             "STUDY_13",
@@ -60,13 +68,12 @@ def write_extended_study_reports(root: pathlib.Path, bundle: dict[str, Any]) -> 
             f"# {sid}: {title}\n\n"
             f"- Run ID: `{bundle.get('run_id', 'unknown')}`\n"
             f"- Profile: `{bundle.get('profile', 'unknown')}`\n"
-            f"- Lexicon Hash: `{bundle.get('lexicon_manifest', {}).get('lexicon_sha256', '')}`\n\n"
+            f"- Lexicon Hash: `{lex_sha}`\n\n"
             f"## Quantitative Results\n\n```json\n{json.dumps(payload, indent=2)}\n```\n",
             encoding="utf-8",
         )
         written.append(p)
 
-    # Build enriched unified thesis markdown referencing all 15 studies + negative controls
     hyp_rows = bundle.get("hypotheses_fdr", [])
     ablations = bundle.get("sequence_learning", {}).get("ablations", [])
     ssm_list = ext.get("state_space_trends", [])
@@ -76,7 +83,7 @@ def write_extended_study_reports(root: pathlib.Path, bundle: dict[str, Any]) -> 
         "# Wordstrata Diachronic Corpus Thesis",
         "",
         f"- **Run ID**: `{bundle.get('run_id', '')}` | **Profile**: `{bundle.get('profile', '')}` | **Commit**: `{bundle.get('executable_commit', '')}`",
-        f"- **Lexicon**: `{bundle.get('lexicon_manifest', {}).get('manifest', {}).get('entry_count', 0):,}` curated entries (`SHA-256 {bundle.get('lexicon_manifest', {}).get('lexicon_sha256', '')[:12]}`)",
+        f"- **Lexicon**: `{lex_inner.get('entry_count', 0):,}` curated entries (`SHA-256 {lex_sha[:12]}`)",
         f"- **Indexed Corpora**: `{', '.join(bundle.get('available_corpora', []))}`",
         "",
         "## Executive Methodological Principle",
@@ -89,11 +96,22 @@ def write_extended_study_reports(root: pathlib.Path, bundle: dict[str, Any]) -> 
         "| --- | --- | ---: | --- | ---: | ---: | --- |",
     ]
     for h in hyp_rows:
+        hid = h.get("hypothesis_id") or h.get("hid") or "H?"
+        stmt = h.get("statement") or h.get("title") or h.get("description") or ""
+        ci_lo = h.get("ci95_low") if h.get("ci95_low") is not None else h.get("ci_low")
+        ci_hi = h.get("ci95_high") if h.get("ci95_high") is not None else h.get("ci_high")
+        raw_p = h.get("raw_p_value") if h.get("raw_p_value") is not None else h.get("p_value_raw")
+        q_val = h.get("bh_q_value") if h.get("bh_q_value") is not None else h.get("p_value_fdr")
+        rej = bool(
+            h.get("rejected_bh_05")
+            or h.get("rejected_fdr_05")
+            or h.get("statistically_significant_fdr")
+        )
         thesis_lines.append(
-            f"| `{h.get('hypothesis_id')}` | {h.get('statement', h.get('description', ''))} | "
-            f"{_format_num(h.get('effect_size'))} | [{_format_num(h.get('ci95_low'))}, {_format_num(h.get('ci95_high'))}] | "
-            f"{_format_num(h.get('raw_p_value', h.get('p_value')))} | {_format_num(h.get('bh_q_value', h.get('fdr_q_value')))} | "
-            f"{'Rejected (FDR<0.05)' if h.get('rejected_bh_05', h.get('rejected_fdr_05')) else 'Retained'} |"
+            f"| `{hid}` | {stmt} | "
+            f"{_format_num(h.get('effect_size'))} | [{_format_num(ci_lo)}, {_format_num(ci_hi)}] | "
+            f"{_format_num(raw_p)} | {_format_num(q_val)} | "
+            f"{'Confirmed (FDR<0.05)' if rej else 'Null / Retained'} |"
         )
 
     if ssm_list:
@@ -128,15 +146,14 @@ def write_extended_study_reports(root: pathlib.Path, bundle: dict[str, Any]) -> 
                 "",
                 "## Sequence Forecasting & Ablation Benchmarks (Study 10)",
                 "",
-                "| Configuration | Temporal RMSE | Val MAE | Censored Penalty |",
-                "| --- | ---: | ---: | ---: |",
+                "| Configuration | Temporal AUROC | Temporal AUPRC | Calibrated ECE | Delta Log-Rate RMSE |",
+                "| --- | ---: | ---: | ---: | ---: |",
             ]
         )
-        for ab in ablations[:12]:
+        for ab in ablations[:15]:
             ev = ab.get("evaluations", {}).get("temporal_holdout", {})
-            val_ev = ab.get("evaluations", {}).get("val", {})
             thesis_lines.append(
-                f"| `{ab.get('name')}` | {_format_num(ev.get('rmse'))} | {_format_num(val_ev.get('mae'))} | {_format_num(ev.get('censor_brier'))} |"
+                f"| `{ab.get('name')}` | {_format_num(ev.get('auroc'))} | {_format_num(ev.get('auprc'))} | {_format_num(ev.get('ece_calibrated'))} | {_format_num(ev.get('rmse_delta_log'))} |"
             )
 
     thesis_lines.extend(

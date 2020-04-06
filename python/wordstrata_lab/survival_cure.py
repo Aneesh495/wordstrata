@@ -155,16 +155,22 @@ def cohort_persistence_from_series(series_list: Sequence[dict[str, Any]], thresh
 
     for item in series_list:
         term = str(item.get("query", item.get("canonical_term", "")))
-        obs_years = [
-            int(row["year"])
-            for row in item.get("series", [])
-            if row.get("status") == "observed" and float(row.get("ppm", 0.0)) >= threshold_ppm
-        ]
+        obs_years = []
+        all_years = []
+        for row in item.get("series", []):
+            yr = int(row["year"])
+            all_years.append(yr)
+            st = row.get("status")
+            if isinstance(st, dict):
+                if st.get("status") == "observed" and float(st.get("ppm", 0.0)) >= threshold_ppm:
+                    obs_years.append(yr)
+            elif st == "observed" and float(row.get("ppm", 0.0)) >= threshold_ppm:
+                obs_years.append(yr)
         if not obs_years:
             continue
         first_yr = min(obs_years)
         last_yr = max(obs_years)
-        max_corpus_yr = max(int(row["year"]) for row in item.get("series", []))
+        max_corpus_yr = max(all_years)
         span = max(1, last_yr - first_yr + 1)
         faded = last_yr < (max_corpus_yr - 4)
         durations.append(span)
