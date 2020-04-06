@@ -78,7 +78,9 @@ def main() -> int:
             chart.focus()
             page.keyboard.press("ArrowRight")
             page.keyboard.press("ArrowRight")
-            assert page.locator(".hover-readout").is_visible()
+            assert page.locator(".hover-readout").first.is_visible()
+            svg_boxes = page.evaluate("[...document.querySelectorAll('svg')].filter(s => s.getBoundingClientRect().width > 20).length")
+            assert svg_boxes >= 3, f"expected >= 3 rendered SVGs, got {svg_boxes}"
 
             # Test guided example: Out-of-Lexicon & OCR Medial-s
             page.get_by_role("button", name="OCR Medial-s (beft)").click()

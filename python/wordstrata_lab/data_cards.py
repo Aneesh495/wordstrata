@@ -56,7 +56,14 @@ def generate_findings_and_claims(bundle: Dict[str, Any]) -> tuple[str, str]:
             {"study_id": "STUDY-14", "title": "Mixture-Cure Durability Model", "primary_metric_name": "cured_fraction", "primary_metric_value": (bundle.get("extended_studies", {}).get("mixture_cure_survival", {}).get("cure_fit") or {}).get("cured_fraction", 0.0)},
         ]
     hypotheses = bundle.get("preregistered_hypotheses") or bundle.get("hypotheses_fdr") or []
-    lex_sha = bundle.get("lexicon_sha256") or bundle.get("lexicon_manifest", {}).get("lexicon_sha256", "")
+    lex_sha = (
+        bundle.get("lexicon_sha256")
+        or bundle.get("lexicon_manifest", {}).get("lexicon_sha256")
+        or bundle.get("lexicon_manifest", {}).get("manifest", {}).get("lexicon_sha256", "")
+    )
+    if not lex_sha:
+        lm_json = bundle.get("lexicon_manifest", {})
+        lex_sha = str(lm_json.get("wordnet_sha256", ""))[:16]
     f_lines = [
         "# Verified Empirical Findings Summary",
         "",
@@ -144,16 +151,31 @@ def write_documentation_suite(
             if meta_file.exists():
                 corpora_meta.append(json.loads(meta_file.read_text(encoding="utf-8")))
     if not corpora_meta and isinstance(bundle.get("denominator_audits"), dict):
+        verify_by_corpus: Dict[str, Dict[str, Any]] = {}
+        try:
+            import subprocess
+            bin_path = index_dir.parent.parent / "target" / "release" / "wordstrata"
+            if bin_path.exists():
+                raw_ver = subprocess.check_output(
+                    [str(bin_path), "verify-index", "--index-dir", str(index_dir)],
+                    text=True,
+                )
+                ver_json = json.loads(raw_ver)
+                for c_rep in ver_json.get("corpora_verified", []):
+                    verify_by_corpus[str(c_rep.get("corpus_id", ""))] = c_rep
+        except Exception:
+            pass
         for cid, audit in sorted(bundle["denominator_audits"].items()):
+            vrep = verify_by_corpus.get(cid, {})
             corpora_meta.append(
                 {
                     "corpus_id": cid,
                     "persistent_version": "20200217" if cid.startswith("eng-") else "reference-v1",
                     "license": "CC-BY-3.0" if cid.startswith("eng-") else "CC0/Open",
-                    "min_year": audit.get("min_year", ""),
-                    "max_year": audit.get("max_year", ""),
-                    "total_distinct_series": audit.get("distinct_series", 0),
-                    "total_observations": audit.get("total_match_count", 0),
+                    "min_year": audit.get("year_min", ""),
+                    "max_year": audit.get("year_max", ""),
+                    "total_distinct_series": vrep.get("total_series", audit.get("distinct_series", 0)),
+                    "total_observations": vrep.get("total_points", audit.get("total_tokens_sum", 0)),
                     "order_partition_complete": {"1": True},
                 }
             )

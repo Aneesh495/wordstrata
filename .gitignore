@@ -7,8 +7,10 @@ target/
 __pycache__/
 *.pyc
 .pytest_cache/
+*.egg-info/
 web/node_modules/
 web/dist/
+web/tsconfig.tsbuildinfo
 dist/
 
 # Downloaded / compiled large datasets and run bundles (exceed repo limits; tracked by checksum manifests)

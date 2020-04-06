@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from wordstrata_lab.report_builder import write_extended_study_reports
+from wordstrata_lab.study_extensions import run_extended_studies
 from wordstrata_lab.survival_cure import (
     cohort_persistence_from_series,
     fit_weibull_mixture_cure,
@@ -88,7 +89,16 @@ def test_extended_report_builder_writes_thesis_and_studies(tmp_path: pathlib.Pat
                 "rejected_bh_05": True,
             }
         ],
-        "sequence_learning": {"ablations": []},
+        "sequence_learning": {
+            "ablations": [
+                {
+                    "name": "primary_conv1d_seed101",
+                    "evaluations": {
+                        "temporal_holdout": {"auroc": 0.91, "auprc": 0.77, "ece_calibrated": 0.05, "rmse_delta_log": 0.28}
+                    },
+                }
+            ]
+        },
         "extended_studies": {
             "state_space_trends": [
                 {
@@ -116,3 +126,54 @@ def test_extended_report_builder_writes_thesis_and_studies(tmp_path: pathlib.Pat
     assert "Wordstrata Diachronic Corpus Thesis" in thesis_text
     assert "computer" in thesis_text
     assert "\u2014" not in thesis_text
+
+
+def test_run_extended_studies_end_to_end() -> None:
+    cache = {}
+    yrs = list(range(1960, 2020))
+    for corp in ["eng-us-2020", "eng-gb-2020"]:
+        for term, base in [
+            ("computer", 10.0),
+            ("algorithm", 4.0),
+            ("freedom", 20.0),
+            ("telephone", 15.0),
+            ("internet", 0.2),
+            ("newspaper", 18.0),
+            ("museum", 12.0),
+            ("library", 22.0),
+            ("color", 30.0 if corp == "eng-us-2020" else 5.0),
+            ("colour", 3.0 if corp == "eng-us-2020" else 28.0),
+            ("labor", 20.0),
+            ("program", 16.0),
+            ("programme", 14.0),
+            ("organize", 12.0),
+            ("organise", 9.0),
+        ]:
+            series = []
+            for idx, y in enumerate(yrs):
+                ppm = base * (1.02 ** idx)
+                if term == "internet" and y >= 1994:
+                    ppm = 35.0
+                series.append(
+                    {
+                        "year": y,
+                        "status": {
+                            "status": "observed",
+                            "ppm": ppm,
+                            "match_count": int(ppm * 100),
+                            "volume_count": int(ppm * 10) + 1,
+                        },
+                    }
+                )
+            cache[(term, corp, "case_folded")] = {
+                "query": term,
+                "canonical_term": term,
+                "series": series,
+                "summary": {"mean_observed_ppm": base},
+            }
+    out = run_extended_studies(cache, ["eng-us-2020", "eng-gb-2020"], ["eng-us-2020", "eng-gb-2020"], "demo")
+    assert len(out["state_space_trends"]) >= 4
+    assert "var_spillover" in out
+    assert "mixture_cure_survival" in out
+    assert "did_event_study" in out
+    assert len(out["transatlantic_convergence"]) == 3
