@@ -1,0 +1,7 @@
+{
+  "all_succeeded": true,
+  "cache_budget_bytes": 2097152,
+  "elapsed_ms": 14.984083,
+  "queries_executed": 500,
+  "total_disk_bytes_read": 119408837
+}

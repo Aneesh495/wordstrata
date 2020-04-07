@@ -1,0 +1,19 @@
+{
+  "cold_elapsed_ms": 3.403584,
+  "cold_multiseries_count": 36,
+  "corpora_loaded": [
+    "eng-2020",
+    "eng-us-2020",
+    "eng-gb-2020",
+    "eng-fiction-2020",
+    "us-inaugural",
+    "us-state-union",
+    "brown-1961",
+    "openalex-en"
+  ],
+  "lexicon_entries": 260030,
+  "warm_p50_ms": 0.115,
+  "warm_p95_ms": 0.19375,
+  "warm_p95_under_200ms": true,
+  "warm_p99_ms": 0.264458
+}
