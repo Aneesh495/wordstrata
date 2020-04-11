@@ -2,6 +2,7 @@
 
 SHELL := /bin/zsh
 export CARGO_HTTP_CAINFO ?= $(SSL_CERT_FILE)
+export PYTHONPATH := $(CURDIR)/python
 PROFILE ?= demo
 RUN_ID ?= dev-$(shell date +%Y%m%dT%H%M%S)
 EVIDENCE ?= evidence/runs/latest
