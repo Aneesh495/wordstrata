@@ -99,29 +99,36 @@ fn pearson_xy(pairs: &[(f64, f64)]) -> Option<f64> {
     }
 }
 
-/// Computes rolling `window`-year Pearson correlation across aligned `Observed` years of `a` and `b`.
+/// Computes Pearson correlation over overlapping measurable observations in trailing
+/// `window`-calendar-year intervals, ending at each shared observation. A window
+/// needs at least four aligned pairs; the reported start is its first measured year.
 pub fn moving_pearson_correlation(
     a: &[AnnualObservation],
     b: &[AnnualObservation],
     window: usize,
 ) -> Vec<MovingCorrPoint> {
-    let w = window.max(4);
+    let years = window.clamp(4, usize::from(u16::MAX) + 1) as i32;
     let mut map_b = std::collections::BTreeMap::new();
     for (yr, ppm) in extract_observed(b) {
         map_b.insert(yr, ppm);
     }
-    let aligned: Vec<(i16, f64, f64)> = extract_observed(a)
+    let mut aligned: Vec<(i16, f64, f64)> = extract_observed(a)
         .into_iter()
         .filter_map(|(yr, va)| map_b.get(&yr).map(|&vb| (yr, va, vb)))
         .collect();
 
+    aligned.sort_unstable_by_key(|row| row.0);
     let mut out = Vec::new();
-    if aligned.len() < w {
-        return out;
-    }
-    for end_idx in (w - 1)..aligned.len() {
-        let start_idx = end_idx + 1 - w;
+    let mut start_idx = 0;
+    for (end_idx, &(end_year, _, _)) in aligned.iter().enumerate() {
+        let first_year = i32::from(end_year) - (years - 1);
+        while i32::from(aligned[start_idx].0) < first_year {
+            start_idx += 1;
+        }
         let slice = &aligned[start_idx..=end_idx];
+        if slice.len() < 4 {
+            continue;
+        }
         let pairs: Vec<(f64, f64)> = slice.iter().map(|&(_, x, y)| (x, y)).collect();
         if let Some(r) = pearson_xy(&pairs) {
             out.push(MovingCorrPoint {
@@ -329,4 +336,41 @@ pub fn piecewise_bic_breakpoint(
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn observed(year: i16, ppm: f64) -> AnnualObservation {
+        AnnualObservation {
+            year,
+            corpus: ws_core::CorpusId::EngUs2020,
+            view: ws_core::QueryView::CaseFoldedSurface,
+            status: ObservationStatus::Observed {
+                ppm,
+                match_count: 100,
+                volume_count: 1,
+                doc_rate_ppm: None,
+            },
+        }
+    }
+
+    #[test]
+    fn rolling_correlation_uses_calendar_years_not_last_observations() {
+        let a = [
+            observed(1900, 1.0),
+            observed(1901, 2.0),
+            observed(1908, 3.0),
+            observed(1909, 4.0),
+            observed(1910, 5.0),
+            observed(1911, 6.0),
+        ];
+        let b = a.clone().map(|row| observed(row.year, f64::from(row.year)));
+        let out = moving_pearson_correlation(&a, &b, 4);
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].start_year, out[0].end_year), (1908, 1911));
+        assert_eq!(out[0].observed_pairs, 4);
+        assert!((out[0].pearson_r - 1.0).abs() < 1e-12);
+    }
 }
