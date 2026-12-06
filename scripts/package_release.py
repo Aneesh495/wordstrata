@@ -8,7 +8,6 @@ import hashlib
 import json
 import pathlib
 import subprocess
-import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INCLUDE_DIRS = ["crates", "python", "web/src", "docs", "diagrams", "scripts", ".github"]
@@ -29,28 +28,23 @@ def main() -> int:
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], text=True).strip()
-    tar_path = args.out_dir / f"wordstrata-{commit}.tar.gz"
-
-    added = []
-    with tarfile.open(tar_path, "w:gz") as tf:
-        for rel in INCLUDE_FILES:
-            p = ROOT / rel
-            if p.exists():
-                tf.add(p, arcname=f"wordstrata/{rel}")
-                added.append(rel)
-        for d in INCLUDE_DIRS:
-            dp = ROOT / d
-            if not dp.exists():
-                continue
-            for p in sorted(dp.rglob("*")):
-                if not p.is_file():
-                    continue
-                rel = p.relative_to(ROOT)
-                if any(part in {"target", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".agent-local"} for part in rel.parts):
-                    continue
-                tf.add(p, arcname=f"wordstrata/{rel}")
-                added.append(str(rel))
+    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    tar_path = args.out_dir / f"wordstrata-{commit[:12]}.tar.gz"
+    excluded = {"target", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".agent-local"}
+    raw = subprocess.check_output([
+        "git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", "-z", commit,
+        "--", *INCLUDE_DIRS, *INCLUDE_FILES,
+    ])
+    added = [
+        name.decode("utf-8") for name in raw.split(b"\0")
+        if name and not excluded.intersection(pathlib.PurePosixPath(name.decode("utf-8")).parts)
+    ]
+    if not added:
+        raise RuntimeError("No tracked release files found")
+    subprocess.run([
+        "git", "-C", str(ROOT), "archive", "--format=tar.gz", "--prefix=wordstrata/",
+        f"--output={tar_path.resolve()}", commit, "--", *added,
+    ], check=True)
 
     manifest = {
         "commit": commit,
