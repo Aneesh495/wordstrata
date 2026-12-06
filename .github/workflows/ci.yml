@@ -30,7 +30,7 @@ jobs:
       - name: Python tests
         if: hashFiles('python/tests/*.py') != ''
         run: |
-          python3 -m pip install -e ./python[dev]
+          python3 -m pip install -e ".[dev]"
           pytest python/tests
       - name: Web build and test
         if: hashFiles('web/package.json') != ''
