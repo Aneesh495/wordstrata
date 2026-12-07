@@ -25,14 +25,11 @@ jobs:
       - name: Prose lint
         run: python3 scripts/prose_lint.py
       - name: Rust check and test
-        if: hashFiles('crates/**/src/*.rs') != ''
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Python tests
-        if: hashFiles('python/tests/*.py') != ''
         run: |
           python3 -m pip install -e ".[dev]"
           pytest python/tests
       - name: Web build and test
-        if: hashFiles('web/package.json') != ''
         run: |
           cd web && npm ci && npm run build && npm test
