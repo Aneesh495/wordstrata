@@ -1,6 +1,5 @@
 .PHONY: bootstrap doctor build test data demo bench stress docs acceptance verify release corpus lexicon index study train atlas clean-cache
 
-SHELL := /bin/zsh
 export CARGO_HTTP_CAINFO ?= $(SSL_CERT_FILE)
 export PYTHONPATH := $(CURDIR)/python
 PROFILE ?= demo
