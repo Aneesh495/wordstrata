@@ -24,6 +24,13 @@ jobs:
           node-version: "22"
       - name: Prose lint
         run: python3 scripts/prose_lint.py
+      - name: Verify source release checksum
+        shell: bash
+        run: |
+          release_dir=$(mktemp -d "$RUNNER_TEMP/wordstrata-release.XXXXXX")
+          python3 scripts/package_release.py --out-dir "$release_dir"
+          cd "$release_dir"
+          sha256sum -c SHA256SUMS.txt
       - name: Rust check and test
         run: cargo test --locked --workspace
       - name: Python tests

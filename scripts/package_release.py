@@ -54,6 +54,9 @@ def main() -> int:
         "file_count": len(added),
     }
     (args.out_dir / "RELEASE_MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (args.out_dir / "SHA256SUMS.txt").write_text(
+        f"{manifest['archive_sha256']}  {tar_path.name}\n", encoding="ascii"
+    )
     print(json.dumps(manifest, indent=2))
     return 0
 
