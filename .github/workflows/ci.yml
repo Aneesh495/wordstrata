@@ -40,3 +40,8 @@ jobs:
       - name: Web build and test
         run: |
           cd web && npm ci && npm run build && npm test
+      - name: Browser regression for out-of-order series queries
+        run: |
+          cd web
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:browser

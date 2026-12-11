@@ -38,9 +38,10 @@ export const api = {
     fetchJson<{ mode: string; results: LexiconSearchHit[] }>(
       `/api/v1/lexicon/search?q=${encodeURIComponent(q)}&mode=${mode}&limit=${limit}`,
     ),
-  variants: (term: string) =>
+  variants: (term: string, signal?: AbortSignal) =>
     fetchJson<{ query: string; entry: unknown; variant_pairs: VariantPair[] }>(
       `/api/v1/lexicon/variants?term=${encodeURIComponent(term)}`,
+      { signal },
     ),
   querySeries: (
     term: string,
@@ -48,9 +49,11 @@ export const api = {
     view: string,
     start: number,
     end: number,
+    signal?: AbortSignal,
   ) =>
     fetchJson<{ lexicon_sha256: string; data: MultiCorpusSeriesResult }>(
       `/api/v1/query?term=${encodeURIComponent(term)}&corpora=${encodeURIComponent(corpora.join(","))}&view=${encodeURIComponent(view)}&start=${start}&end=${end}`,
+      { signal },
     ),
   categories: (corpus: CorpusId) =>
     fetchJson<{ corpus: CorpusId; category_annual_mass: Record<string, Record<string, CategoryYearMass>> }>(
