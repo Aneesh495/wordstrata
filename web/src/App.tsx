@@ -111,19 +111,26 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!term.trim() || selectedCorpora.length === 0) return;
+    const request = new AbortController();
+    const { signal } = request;
     setLoading(true);
     setErrorMsg(null);
+    setQueryData(null);
+    setLexiconSha("");
+    setVariants([]);
     Promise.all([
-      api.querySeries(term, selectedCorpora, view, startYear, endYear),
-      api.variants(term),
+      api.querySeries(term, selectedCorpora, view, startYear, endYear, signal),
+      api.variants(term, signal),
     ])
       .then(([qRes, vRes]) => {
+        if (signal.aborted) return;
         setQueryData(qRes.data);
         setLexiconSha(qRes.lexicon_sha256);
         setVariants(vRes.variant_pairs);
       })
-      .catch((e) => setErrorMsg(String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (!signal.aborted) setErrorMsg(String(e)); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => request.abort();
   }, [term, selectedCorpora, view, startYear, endYear]);
 
   const primaryCorpus = selectedCorpora[0] ?? "eng-us-2020";
