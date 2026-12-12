@@ -31,6 +31,7 @@ jobs:
           python3 scripts/package_release.py --out-dir "$release_dir"
           cd "$release_dir"
           sha256sum -c SHA256SUMS.txt
+          tar -tzf wordstrata-*.tar.gz | grep -Fx 'wordstrata/web/browser/series-latest.mjs'
       - name: Rust check and test
         run: cargo test --locked --workspace
       - name: Python tests
