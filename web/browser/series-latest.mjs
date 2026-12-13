@@ -37,9 +37,27 @@ try {
     gates.set(term, { seen, gate, settle });
     return { requested, release, responded };
   };
+  const observed = (year, ppm) => ({ year, corpus: 'eng-us-2020', view: 'case_folded',
+    status: { status: 'observed', ppm, match_count: 1, volume_count: 1, doc_rate_ppm: null },
+  });
+  const censored = (year, ppm) => ({ year, corpus: 'eng-us-2020', view: 'case_folded',
+    status: { status: 'censored_below_threshold', upper_bound_corpus_total: 40, upper_bound_ppm: ppm },
+  });
+  const withGaps = {
+    query: 'gapcheck', canonical_term: 'gapcheck', in_lexicon: true, lexeme_id: 1,
+    category: 'common_word', corpus: 'eng-us-2020', corpus_version: 'fixture',
+    view: 'case_folded', partition_complete: false,
+    series: [observed(1900, 1), observed(1901, 3), observed(1903, 9), observed(1904, 11),
+      censored(1905, 0.1), censored(1906, 0.2)],
+    summary: { start_year: 1900, end_year: 1906, total_years: 7, observed_years: 4,
+      censored_years: 2, unavailable_years: 1, measurable_zero_years: 0,
+      total_match_count: 4, total_volume_count: 4, peak_year: 1904, peak_ppm: 11,
+      mean_observed_ppm: 6 },
+    cost: { cache_hits: 0, cache_misses: 0, disk_bytes_read: 0, elapsed_micros: 0 },
+  };
   const series = term => ({
     lexicon_sha256: 'fixture',
-    data: { term, results: [], overlapping_warning: null },
+    data: { term, results: term === 'gapcheck' ? [withGaps] : [], overlapping_warning: null },
   });
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url());
@@ -111,6 +129,14 @@ try {
   assert.equal(await page.getByText('HTTP 503: old request failed').isVisible(), false);
   last.release();
   await heading('final').waitFor();
+  await search('gapcheck');
+  await heading('gapcheck').waitFor();
+  const chart = page.getByRole('img', { name: 'Annual lexical trajectory chart with censored and unavailable gap bands' });
+  await chart.waitFor();
+  assert.equal(await chart.locator('path[stroke="#1b4d7e"]').count(), 2,
+    'an omitted year must split the visible series path');
+  assert.equal(await chart.locator('rect[fill="rgba(251, 191, 36, 0.14)"]').count(), 2,
+    'different censor bounds must remain separate on the visible chart');
   assert.deepEqual(failures, []);
   console.log('Verified that newer series, load state and errors take precedence over older requests.');
 } finally {
