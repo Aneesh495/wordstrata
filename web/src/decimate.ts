@@ -81,6 +81,8 @@ export function decimateGapAware(
     const val = extractMetric(obs.status, mode);
     if (val !== null) {
       flushBand();
+      const last = curRun.at(-1);
+      if (last && obs.year !== last.year + 1) flushRun();
       curRun.push({ year: obs.year, value: val, obs });
     } else {
       flushRun();
@@ -92,7 +94,8 @@ export function decimateGapAware(
         obs.status.status === "censored_below_threshold"
           ? obs.status.upper_bound_ppm
           : undefined;
-      if (curBand && curBand.kind === kind && curBand.endYear === obs.year - 1) {
+      if (curBand && curBand.kind === kind && curBand.endYear === obs.year - 1
+          && curBand.upperBoundPpm === ub && curBand.reason === reason) {
         curBand.endYear = obs.year;
       } else {
         flushBand();

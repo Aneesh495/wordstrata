@@ -78,3 +78,33 @@ describe("decimateGapAware", () => {
     expect(validateDslSyntax("[unclosed").valid).toBe(false);
   });
 });
+
+const observation = (year: number, status: AnnualObservation['status']): AnnualObservation => ({ year, corpus: 'eng-us-2020', view: 'case_folded', status });
+const observed = (year: number, ppm: number) => observation(year, {
+  status: 'observed', ppm, match_count: 1, volume_count: 1, doc_rate_ppm: null,
+});
+const censored = (year: number, bound: number) => observation(year, {
+  status: 'censored_below_threshold', upper_bound_corpus_total: 40, upper_bound_ppm: bound,
+});
+
+it('an omitted year splits chart lines and smoothing windows', () => {
+  const result = decimateGapAware([observed(1900, 1), observed(1902, 9), observed(1903, 11)], 'ppm', 3);
+  expect(result.segments.map(run => run.map(point => [point.year, point.value])))
+    .toEqual([[[1900, 1]], [[1902, 10], [1903, 10]]]);
+  expect(result.bands).toEqual([]);
+});
+
+it('adjacent censoring years keep their respective bounds', () => {
+  const result = decimateGapAware([censored(1900, 0.1), censored(1901, 0.2), censored(1902, 0.2)], 'ppm', 1);
+  expect(result.bands.map(band => [band.startYear, band.endYear, band.upperBoundPpm])).toEqual(
+    [[1900, 1900, 0.1], [1901, 1902, 0.2]]);
+});
+
+it('adjacent unavailability reasons are not relabeled', () => {
+  const result = decimateGapAware([
+    observation(1900, { status: 'unavailable', reason: 'YearZeroDenominator' }),
+    observation(1901, { status: 'unavailable', reason: 'PartialPartition' }),
+  ], 'ppm', 1);
+  expect(result.bands.map(band => [band.startYear, band.endYear, band.reason])).toEqual(
+    [[1900, 1900, 'YearZeroDenominator'], [1901, 1901, 'PartialPartition']]);
+});
