@@ -12,6 +12,13 @@ import subprocess
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INCLUDE_DIRS = ["crates", "python", "web/src", "web/browser", "docs", "diagrams", "scripts", ".github"]
 INCLUDE_FILES = ["Cargo.toml", "Cargo.lock", "LICENSE", "Makefile", "README.md", "pyproject.toml", "CONTRIBUTING.md", "web/package.json", "web/package-lock.json", "web/tsconfig.json", "web/vite.config.ts", "web/index.html"]
+# Keep the small, already public receipts linked from BUILD_STATUS. Do not
+# archive the evidence directory wholesale: it can contain generated runs.
+PUBLIC_RECEIPTS = (
+    "evidence/bench_rust.json",
+    "evidence/stress.json",
+    "evidence/studies/studies_summary.json",
+)
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -33,7 +40,7 @@ def main() -> int:
     excluded = {"target", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".agent-local"}
     raw = subprocess.check_output([
         "git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", "-z", commit,
-        "--", *INCLUDE_DIRS, *INCLUDE_FILES,
+        "--", *INCLUDE_DIRS, *INCLUDE_FILES, *PUBLIC_RECEIPTS,
     ])
     added = [
         name.decode("utf-8") for name in raw.split(b"\0")

@@ -27,6 +27,7 @@ jobs:
       - name: Verify source release checksum
         shell: bash
         run: |
+          python3 -B scripts/test_package_release.py
           release_dir=$(mktemp -d "$RUNNER_TEMP/wordstrata-release.XXXXXX")
           python3 scripts/package_release.py --out-dir "$release_dir"
           cd "$release_dir"
