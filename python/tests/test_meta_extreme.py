@@ -28,3 +28,20 @@ def test_gpd_peaks_over_threshold_return_levels() -> None:
     gpd = fit_peaks_over_threshold_gpd(vals.tolist(), threshold_quantile=0.80)
     assert gpd.n_exceedances >= 25
     assert gpd.return_level_100yr > gpd.return_level_25yr > gpd.threshold_u
+
+
+def test_meta_analysis_does_not_turn_invalid_errors_into_high_precision() -> None:
+    valid = run_random_effects_meta_analysis([0.25, 0.35], [0.04, 0.06])
+    mixed = run_random_effects_meta_analysis(
+        [0.25, 30.0, -50.0, 0.35, 20.0, float("nan")],
+        [0.04, -0.1, float("-inf"), 0.06, float("inf"), 0.05],
+    )
+    assert mixed.to_dict() == valid.to_dict()
+    assert run_random_effects_meta_analysis([0.25], [0.0]).fixed_se == 1e-6
+
+
+def test_meta_analysis_rejects_unaligned_effects_and_errors() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="one standard error per effect"):
+        run_random_effects_meta_analysis([0.1, 0.2, 0.3], [0.2])
