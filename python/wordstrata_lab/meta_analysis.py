@@ -55,9 +55,13 @@ def run_random_effects_meta_analysis(
     from scipy.stats import chi2
 
     y = np.asarray(effects, dtype=float)
-    se = np.maximum(np.asarray(standard_errors, dtype=float), 1e-6)
-    valid = np.isfinite(y) & np.isfinite(se)
-    y, se = y[valid], se[valid]
+    raw_se = np.asarray(standard_errors, dtype=float)
+    if y.ndim != 1 or raw_se.ndim != 1 or y.shape != raw_se.shape:
+        raise ValueError("meta-analysis requires one standard error per effect")
+    # Filter invalid studies before flooring the valid, nonnegative errors.
+    # Otherwise np.maximum promotes a negative input to maximal precision.
+    valid = np.isfinite(y) & np.isfinite(raw_se) & (raw_se >= 0)
+    y, se = y[valid], np.maximum(raw_se[valid], 1e-6)
     k = len(y)
     if k < 2:
         val = float(y[0]) if k == 1 else 0.0
