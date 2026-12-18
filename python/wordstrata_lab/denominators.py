@@ -55,8 +55,10 @@ def parse_series_arrays(
             status_codes[i] = 2
         elif kind == "censored_below_threshold":
             status_codes[i] = 0
-        else:
+        elif kind == "unavailable":
             status_codes[i] = -1
+        else:
+            raise ValueError(f"year {years[i]} has an unknown observation status: {kind!r}")
 
     return years, matches, volumes, ppm, status_codes
 
