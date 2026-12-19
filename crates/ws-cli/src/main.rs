@@ -263,6 +263,23 @@ enum Commands {
     },
 }
 
+impl Commands {
+    /// The inclusive year range a subcommand reads, for commands that take one.
+    fn year_range(&self) -> Option<(i16, i16)> {
+        match self {
+            Commands::Query { start_year, end_year, .. }
+            | Commands::Export { start_year, end_year, .. }
+            | Commands::EvalDsl { start_year, end_year, .. }
+            | Commands::Wildcard { start_year, end_year, .. }
+            | Commands::CompareCorpora { start_year, end_year, .. }
+            | Commands::ExportLatex { start_year, end_year, .. }
+            | Commands::CohortStats { start_year, end_year, .. }
+            | Commands::BatchExport { start_year, end_year, .. } => Some((*start_year, *end_year)),
+            _ => None,
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -270,6 +287,13 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    if let Some((start_year, end_year)) = cli.command.year_range() {
+        if start_year > end_year {
+            anyhow::bail!(
+                "--start-year {start_year} is after --end-year {end_year}; the year range must not run backwards"
+            );
+        }
+    }
     match cli.command {
         Commands::IngestLexicon {
             out,
