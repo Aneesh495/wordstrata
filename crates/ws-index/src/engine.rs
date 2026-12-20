@@ -142,7 +142,19 @@ pub struct WordstrataEngine {
 
 impl WordstrataEngine {
     pub fn open(index_root: &Path, cache_budget_bytes: usize) -> Result<Self> {
+        if !index_root.is_dir() {
+            return Err(WordstrataError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("index directory missing: {}", index_root.display()),
+            )));
+        }
         let lex_path = index_root.join("lexicon.wslx");
+        if !lex_path.is_file() {
+            return Err(WordstrataError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("lexicon missing: {}", lex_path.display()),
+            )));
+        }
         let lexicon = Arc::new(LexiconSnapshot::load_wslx(&lex_path)?);
         let mut corpora = HashMap::new();
 
