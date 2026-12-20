@@ -111,7 +111,8 @@ def main() -> int:
             print("Browser errors detected:", console_errors, page_errors, file=sys.stderr)
             return 1
         if overflow:
-            print("Warning: mobile horizontal overflow detected", file=sys.stderr)
+            print("Browser error: mobile horizontal overflow detected", file=sys.stderr)
+            return 1
         print(f"UI verification passed. Screenshots saved to {desktop_shot} and {mobile_shot}")
         return 0
     finally:
