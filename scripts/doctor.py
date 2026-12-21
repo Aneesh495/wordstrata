@@ -23,12 +23,14 @@ def cmd_version(args: list[str]) -> str | None:
         return None
 
 
-def project_bytes() -> int:
+def project_bytes() -> int | None:
     try:
-        kb = int(subprocess.check_output(["du", "-sk", str(ROOT)], text=True).split()[0])
-        return kb * 1024
-    except Exception:
-        return 0
+        output = subprocess.check_output(["du", "-sk", str(ROOT)], stderr=subprocess.STDOUT,
+                                         text=True, timeout=20)
+        kb = int(output.split()[0])
+        return kb * 1024 if kb >= 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
 
 
 def main() -> int:
@@ -52,7 +54,7 @@ def main() -> int:
         "storage": {
             "project_bytes": used_project,
             "project_cap_bytes": PROJECT_CAP_BYTES,
-            "project_headroom_bytes": PROJECT_CAP_BYTES - used_project,
+            "project_headroom_bytes": None if used_project is None else PROJECT_CAP_BYTES - used_project,
             "disk_free_bytes": disk.free,
             "disk_total_bytes": disk.total,
         },
@@ -61,6 +63,9 @@ def main() -> int:
     missing = [k for k in ("rustc", "cargo", "node", "npm", "dot", "git") if report["tools"][k] is None]
     if missing:
         print(f"Missing required tools: {missing}", file=sys.stderr)
+        return 1
+    if used_project is None:
+        print("Could not measure project storage.", file=sys.stderr)
         return 1
     if used_project >= PROJECT_CAP_BYTES:
         print("Project storage cap exceeded.", file=sys.stderr)
