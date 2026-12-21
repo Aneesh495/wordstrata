@@ -46,8 +46,9 @@ def main() -> int:
         name.decode("utf-8") for name in raw.split(b"\0")
         if name and not excluded.intersection(pathlib.PurePosixPath(name.decode("utf-8")).parts)
     ]
-    if not added:
-        raise RuntimeError("No tracked release files found")
+    missing = sorted(set(PUBLIC_RECEIPTS) - set(added))
+    if missing:
+        parser.error("source commit is missing documented release receipts: " + ", ".join(missing))
     subprocess.run([
         "git", "-C", str(ROOT), "archive", "--format=tar.gz", "--prefix=wordstrata/",
         f"--output={tar_path.resolve()}", commit, "--", *added,
