@@ -46,3 +46,32 @@ def test_diebold_mariano_winkler_crps_and_pit() -> None:
     assert gaussian_crps(y.tolist(), good.tolist(), [0.2] * 80) < gaussian_crps(y.tolist(), bad.tolist(), [1.5] * 80)
     pit = pit_uniformity_ks(y.tolist(), np.full(80, 10.0).tolist(), np.full(80, 1.0).tolist())
     assert pit["pit_ks_p_value"] > 0.05
+
+
+def test_winkler_rejects_malformed_intervals() -> None:
+    bad = [
+        ([0., 1.], [0.], [1., 2.], 0.2),
+        ([0.], [2.], [1.], 0.2),
+        ([float("nan")], [0.], [1.], 0.2),
+        ([0.], [0.], [float("inf")], 0.2),
+        ([[0.]], [[0.]], [[1.]], 0.2),
+        ([0.], [0.], [1.], 0.0),
+        ([0.], [0.], [1.], 1.0),
+        ([0.], [0.], [1.], float("nan")),
+        ([], [0.], [1.], 0.2),
+    ]
+    for args in bad:
+        try:
+            winkler_interval_score(*args)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted malformed prediction interval: {args}")
+
+
+def test_winkler_known_penalty_and_empty() -> None:
+    assert winkler_interval_score([0., 2., 4.], [1., 1., 1.], [3., 3., 3.], 0.5) == {
+        "winkler_score": 4.66667, "empirical_coverage": 0.3333, "mean_width": 2.0,
+    }
+    assert winkler_interval_score([], [], []) == {
+        "winkler_score": 0.0, "empirical_coverage": 0.0, "mean_width": 0.0,
+    }

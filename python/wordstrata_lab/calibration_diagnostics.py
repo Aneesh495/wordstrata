@@ -93,13 +93,21 @@ def winkler_interval_score(
     yt = np.asarray(y_true, dtype=float)
     lo = np.asarray(lower, dtype=float)
     hi = np.asarray(upper, dtype=float)
+    if any(a.ndim != 1 for a in (yt, lo, hi)) or not (yt.shape == lo.shape == hi.shape):
+        raise ValueError("observations and interval bounds must be equal-length vectors")
+    if not all(np.isfinite(a).all() for a in (yt, lo, hi)):
+        raise ValueError("observations and interval bounds must be finite")
+    if not np.isfinite(alpha) or not 0 < alpha < 1:
+        raise ValueError("alpha must lie strictly between zero and one")
+    if np.any(lo > hi):
+        raise ValueError("lower interval bounds must not exceed upper bounds")
     if len(yt) == 0:
         return {"winkler_score": 0.0, "empirical_coverage": 0.0, "mean_width": 0.0}
 
-    widths = np.maximum(hi - lo, 0.0)
+    widths = hi - lo
     below = np.maximum(lo - yt, 0.0)
     above = np.maximum(yt - hi, 0.0)
-    scores = widths + (2.0 / max(alpha, 1e-6)) * (below + above)
+    scores = widths + (2.0 / alpha) * (below + above)
     covered = (yt >= lo) & (yt <= hi)
     return {
         "winkler_score": round(float(np.mean(scores)), 5),
