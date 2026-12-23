@@ -36,6 +36,11 @@ def mann_kendall_sen(years: np.ndarray, values: np.ndarray, mask: np.ndarray) ->
     valid = mask & np.isfinite(values) & np.isfinite(years)
     y = years[valid].astype(np.float64)
     v = values[valid].astype(np.float64)
+    # The statistic compares earlier/later observations, not input row order.
+    order = np.argsort(y, kind="stable")
+    y, v = y[order], v[order]
+    if np.any(np.diff(y) == 0):
+        raise ValueError("Mann-Kendall requires unique years; found duplicate observations")
     n = len(v)
     if n < 5:
         return MannKendallResult(n, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
