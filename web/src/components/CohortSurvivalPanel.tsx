@@ -76,6 +76,7 @@ export const CohortSurvivalPanel: React.FC<Props> = ({ seriesResult }) => {
               <th>Unavailable</th>
               <th>Mean PPM</th>
               <th>Median PPM</th>
+              <th>Trough PPM (Yr)</th>
               <th>Peak PPM (Yr)</th>
             </tr>
           </thead>
@@ -88,6 +89,7 @@ export const CohortSurvivalPanel: React.FC<Props> = ({ seriesResult }) => {
                 <td>{e.unavailableYears}</td>
                 <td>{e.meanPpm !== null ? e.meanPpm.toFixed(3) : "none"}</td>
                 <td>{e.medianPpm !== null ? e.medianPpm.toFixed(3) : "none"}</td>
+                <td>{e.troughPpm !== null ? `${e.troughPpm.toFixed(3)} (${e.troughYear})` : "none"}</td>
                 <td>{e.peakPpm !== null ? `${e.peakPpm.toFixed(3)} (${e.peakYear})` : "none"}</td>
               </tr>
             ))}
