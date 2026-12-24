@@ -69,9 +69,20 @@ def run_stationary_block_bootstrap(
     """Computes stationary bootstrap SE, percentile 95% CI, and jackknife BCa 95% CI."""
     from scipy.stats import norm
 
+    if not isinstance(n_replicates, (int, np.integer)) or n_replicates < 2:
+        raise ValueError("stationary bootstrap requires at least two replicates")
+    if not np.isfinite(mean_block_length) or mean_block_length < 1.0:
+        raise ValueError("mean block length must be finite and at least one")
+
+    def evaluate(sample: np.ndarray) -> float:
+        estimate = float(statistic_fn(sample))
+        if not np.isfinite(estimate):
+            raise ValueError("bootstrap requires a finite statistic on every sample")
+        return estimate
+
     arr = np.asarray(data, dtype=float)
     n = len(arr)
-    pt = float(statistic_fn(arr))
+    pt = evaluate(arr)
     if n < 6:
         return BlockBootstrapResult(pt, pt, 0.0, (pt, pt), (pt, pt), 0, mean_block_length)
 
@@ -79,13 +90,13 @@ def run_stationary_block_bootstrap(
     boots = np.empty(n_replicates, dtype=float)
     for b in range(n_replicates):
         idx = stationary_bootstrap_indices(n, mean_block_length, rng)
-        boots[b] = float(statistic_fn(arr[idx]))
+        boots[b] = evaluate(arr[idx])
 
     p_lo = float(np.quantile(boots, 0.025))
     p_hi = float(np.quantile(boots, 0.975))
 
     # Jackknife acceleration parameter `a` for BCa interval
-    jack = np.array([float(statistic_fn(np.delete(arr, i, axis=0))) for i in range(n)], dtype=float)
+    jack = np.array([evaluate(np.delete(arr, i, axis=0)) for i in range(n)], dtype=float)
     j_mean = float(np.mean(jack))
     diff = j_mean - jack
     num = float(np.sum(diff**3))
