@@ -79,8 +79,12 @@ def audit_denominator_series(
     """Computes structural shifts, war-window dips, and book-length composition ratios."""
     sorted_rows = sorted(denom_rows, key=lambda r: int(r["year"]))
     years = np.array([int(r["year"]) for r in sorted_rows], dtype=np.int32)
-    tokens = np.array([int(r["match_count"]) for r in sorted_rows], dtype=np.float64)
-    vols = np.array([int(r["volume_count"]) for r in sorted_rows], dtype=np.float64)
+    token_counts = [int(r["match_count"]) for r in sorted_rows]
+    volume_counts = [int(r["volume_count"]) for r in sorted_rows]
+    # Quantile and window statistics use floating point; audited raw totals
+    # must preserve integer counts, even beyond the exact float64 range.
+    tokens = np.array(token_counts, dtype=np.float64)
+    vols = np.array(volume_counts, dtype=np.float64)
 
     zero_years = [int(y) for y, t in zip(years, tokens) if t <= 0]
     pos_mask = (tokens > 0) & (vols > 0)
@@ -88,7 +92,7 @@ def audit_denominator_series(
     med_tpv = float(np.median(tpv)) if tpv.size else 0.0
     p95_tpv = float(np.percentile(tpv, 95)) if tpv.size else 0.0
 
-    tot_sum = float(np.sum(tokens))
+    tot_sum = sum(token_counts)
     pre_1900 = float(np.sum(tokens[years < 1900])) / max(1.0, tot_sum)
     post_2000 = float(np.sum(tokens[years >= 2000])) / max(1.0, tot_sum)
 
@@ -105,8 +109,8 @@ def audit_denominator_series(
         year_max=int(years.max()) if years.size else 0,
         active_years=int(np.sum(tokens > 0)),
         zero_denominator_years=zero_years,
-        total_tokens_sum=int(tot_sum),
-        total_volumes_sum=int(np.sum(vols)),
+        total_tokens_sum=tot_sum,
+        total_volumes_sum=sum(volume_counts),
         median_tokens_per_volume=med_tpv,
         p95_tokens_per_volume=p95_tpv,
         pre_1900_share=pre_1900,
