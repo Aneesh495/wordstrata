@@ -57,6 +57,7 @@ describe("client ITS event study and LaTeX exporter", () => {
       cost: { cache_hits: 0, cache_misses: 1, disk_bytes_read: 0, elapsed_micros: 12 },
     };
     const ltx = buildLatexEraTable(resp, "sha256test");
+    expect(ltx).toContain("Trough PPM (Year)");
     expect(ltx).toContain("\\toprule");
     expect(ltx).toContain("80.000 (1985)");
     const sh = buildReproducibleShellScript("colour", ["eng-us-2020", "eng-gb-2020"], "case_folded", 1800, 2019);

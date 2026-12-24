@@ -80,3 +80,21 @@ describe("client time-series diagnostics", () => {
     expect(rho!).toBeGreaterThan(0.95);
   });
 });
+
+it("retains observed extrema despite era averaging and honors measured zeros", () => {
+  const entry = (year: number, status: AnnualObservation["status"]): AnnualObservation => ({
+    year, corpus: "eng-2020", view: "case_folded", status,
+  });
+  const obs = (year: number, ppm: number) => entry(year, {
+    status:"observed", ppm, match_count: 1, volume_count: 1, doc_rate_ppm: 1,
+  });
+  const zero = entry(1901, {status:"measurable_zero",total_tokens:100,total_docs:10});
+  const censored = entry(1902, {status:"censored_below_threshold",upper_bound_corpus_total:40,upper_bound_ppm:0.01});
+  const rows = [obs(1904,100), obs(1900,100), zero, censored, obs(1903,1)];
+  const bucket = summarizeByEra(rows, [{label:"control",start:1900,end:1904}])[0];
+  expect(bucket).toMatchObject({peakPpm:100,peakYear:1900,troughPpm:0,troughYear:1901,observedYears:4,censoredYears:1});
+  const onlyZero = summarizeByEra([zero], [{label:"zero",start:1901,end:1901}])[0];
+  expect(onlyZero).toMatchObject({peakPpm:0,peakYear:1901,troughPpm:0,troughYear:1901});
+  const unknown = summarizeByEra([censored], [{label:"unknown",start:1902,end:1902}])[0];
+  expect(unknown).toMatchObject({peakPpm:null,peakYear:null,troughPpm:null,troughYear:null});
+});

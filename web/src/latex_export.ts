@@ -8,17 +8,18 @@ export function buildLatexEraTable(result: SeriesQueryResponse, lexiconSha: stri
     "\\begin{table}[htbp]",
     "\\centering",
     `\\caption{Era summary for \\texttt{${esc(result.canonical_term)}} in \\texttt{${esc(result.corpus)}} (SHA ${lexiconSha.slice(0, 10)})}`,
-    "\\begin{tabular}{lrrrrrr}",
+    "\\begin{tabular}{lrrrrrrr}",
     "\\toprule",
-    "Era Window & Obs Yrs & Cens ($\\le 40$) & Unavail & Mean PPM & Median PPM & Peak PPM (Year) \\\\",
+    "Era Window & Obs Yrs & Cens ($\\le 40$) & Unavail & Mean PPM & Median PPM & Trough PPM (Year) & Peak PPM (Year) \\\\",
     "\\midrule",
   ];
   for (const e of eras) {
     const mStr = e.meanPpm !== null ? e.meanPpm.toFixed(3) : "--";
     const medStr = e.medianPpm !== null ? e.medianPpm.toFixed(3) : "--";
+    const trStr = e.troughPpm !== null ? `${e.troughPpm.toFixed(3)} (${e.troughYear})` : "--";
     const pkStr = e.peakPpm !== null ? `${e.peakPpm.toFixed(3)} (${e.peakYear})` : "--";
     lines.push(
-      `${e.eraLabel} & ${e.observedYears} & ${e.censoredYears} & ${e.unavailableYears} & ${mStr} & ${medStr} & ${pkStr} \\\\`,
+      `${e.eraLabel} & ${e.observedYears} & ${e.censoredYears} & ${e.unavailableYears} & ${mStr} & ${medStr} & ${trStr} & ${pkStr} \\\\`,
     );
   }
   lines.push("\\bottomrule", "\\end{tabular}", "\\end{table}");

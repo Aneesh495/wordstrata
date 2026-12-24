@@ -11,6 +11,8 @@ export interface EraBucketSummary {
   medianPpm: number | null;
   peakPpm: number | null;
   peakYear: number | null;
+  troughPpm: number | null;
+  troughYear: number | null;
 }
 
 export interface SenTrendSummary {
@@ -154,18 +156,25 @@ export function summarizeByEra(
     const ppms: number[] = [];
     let peakPpm: number | null = null;
     let peakYear: number | null = null;
+    let troughPpm: number | null = null;
+    let troughYear: number | null = null;
+    const retain = (value: number, year: number) => {
+      ppms.push(value);
+      if (peakPpm === null || value > peakPpm || (value === peakPpm && year < peakYear!)) {
+        peakPpm = value; peakYear = year;
+      }
+      if (troughPpm === null || value < troughPpm || (value === troughPpm && year < troughYear!)) {
+        troughPpm = value; troughYear = year;
+      }
+    };
 
     for (const row of sub) {
       if (row.status.status === "observed") {
         obsCount += 1;
-        ppms.push(row.status.ppm);
-        if (peakPpm === null || row.status.ppm > peakPpm) {
-          peakPpm = row.status.ppm;
-          peakYear = row.year;
-        }
+        retain(row.status.ppm, row.year);
       } else if (row.status.status === "measurable_zero") {
         obsCount += 1;
-        ppms.push(0);
+        retain(0, row.year);
       } else if (row.status.status === "censored_below_threshold") {
         censCount += 1;
       } else {
@@ -186,6 +195,8 @@ export function summarizeByEra(
       medianPpm,
       peakPpm,
       peakYear,
+      troughPpm,
+      troughYear,
     };
   });
 }
