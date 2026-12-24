@@ -156,6 +156,20 @@ def compute_orthogonal_irf(
     return raw, np.cumsum(raw)
 
 
+def _contiguous_residuals(arr: np.ndarray, fit: VarFitResult) -> np.ndarray:
+    """Use exactly the contiguous lag windows that define the reduced form."""
+    p = fit.order
+    residuals = []
+    for t in range(p, len(arr)):
+        if not np.isfinite(arr[t-p:t+1]).all():
+            continue
+        prediction = fit.intercepts.copy()
+        for lag, coef in enumerate(fit.coef_matrices, 1):
+            prediction += coef @ arr[t-lag]
+        residuals.append(arr[t] - prediction)
+    return np.asarray(residuals, dtype=np.float64)
+
+
 def bootstrap_var_irf(
     series_matrix: np.ndarray,
     channel_names: Sequence[str],
@@ -175,32 +189,21 @@ def bootstrap_var_irf(
 
     point_raw, cum_raw = compute_orthogonal_irf(base, shock_idx, resp_idx, horizon=horizon)
 
-    # Reconstruct residuals on clean rows for wild/residual bootstrap
+    # Do not compress gaps into false adjacent observations. Generate on
+    # the original time axis, then reapply the original observation mask.
     arr = np.asarray(series_matrix, dtype=np.float64)
-    clean = arr[np.all(np.isfinite(arr), axis=1)]
-    t_len = clean.shape[0]
-    y_mat = clean[p:]
-    x_rows = []
-    for t in range(p, t_len):
-        lv = [1.0]
-        for l_idx in range(1, p + 1):
-            lv.extend(clean[t - l_idx].tolist())
-        x_rows.append(lv)
-    x_mat = np.asarray(x_rows, dtype=np.float64)
-    pred = np.zeros_like(y_mat)
-    for t in range(y_mat.shape[0]):
-        vec = base.intercepts.copy()
-        for l_idx in range(p):
-            vec += base.coef_matrices[l_idx] @ clean[t + p - 1 - l_idx]
-        pred[t] = vec
-    resid = y_mat - pred
+    mask = np.isfinite(arr)
+    resid = _contiguous_residuals(arr, base)
     resid_centered = resid - np.mean(resid, axis=0, keepdims=True)
+    first = next(t for t in range(p, len(arr)) if mask[t-p:t+1].all())
+    initial = arr[first-p:first].copy()
+    t_len = len(arr)
 
     rng = np.random.default_rng(seed)
     boot_curves = np.zeros((n_boot, horizon + 1), dtype=np.float64)
     for b in range(n_boot):
-        sim = np.zeros_like(clean)
-        sim[:p] = clean[:p]
+        sim = np.zeros_like(arr)
+        sim[:p] = initial
         draw_idx = rng.integers(0, resid_centered.shape[0], size=t_len - p)
         for t in range(p, t_len):
             nxt = base.intercepts.copy()
@@ -208,6 +211,7 @@ def bootstrap_var_irf(
                 nxt += base.coef_matrices[l_idx - 1] @ sim[t - l_idx]
             nxt += resid_centered[draw_idx[t - p]]
             sim[t] = nxt
+        sim[~mask] = np.nan
         try:
             b_fit = fit_var_p(sim, channel_names, lags=p)
             b_irf, _ = compute_orthogonal_irf(b_fit, shock_idx, resp_idx, horizon=horizon)

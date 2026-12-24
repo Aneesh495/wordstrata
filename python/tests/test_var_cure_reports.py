@@ -177,3 +177,32 @@ def test_run_extended_studies_end_to_end() -> None:
     assert "mixture_cure_survival" in out
     assert "did_event_study" in out
     assert len(out["transatlantic_convergence"]) == 3
+
+
+def test_var_bootstrap_preserves_contiguous_observation_windows() -> None:
+    from unittest.mock import patch
+    from wordstrata_lab import var_irf
+    rng=np.random.default_rng(83)
+    series=rng.normal(size=(85,2))
+    series[18:30,0]=np.nan
+    series[47,1]=np.nan
+    p=2
+    base=fit_var_p(series,["a","b"],lags=p)
+    expected=[]
+    for t in range(p,len(series)):
+        if np.isfinite(series[t-p:t+1]).all():
+            prediction=base.intercepts.copy()
+            for lag,coef in enumerate(base.coef_matrices,1):
+                prediction+=coef@series[t-lag]
+            expected.append(series[t]-prediction)
+    np.testing.assert_allclose(var_irf._contiguous_residuals(series,base),expected)
+    real_fit=var_irf.fit_var_p
+    masks=[]
+    def capture(data,*args,**kwargs):
+        masks.append(np.isfinite(data))
+        return real_fit(data,*args,**kwargs)
+    with patch.object(var_irf,"fit_var_p",side_effect=capture):
+        bootstrap_var_irf(series,["a","b"],"a","b",lags=p,horizon=3,n_boot=4)
+    assert len(masks)==5
+    for mask in masks:
+        np.testing.assert_array_equal(mask,np.isfinite(series))
