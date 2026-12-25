@@ -43,8 +43,8 @@ pub use compression_bench::{
     zigzag_decode_u64, zigzag_encode_i64, VarintCompressionStats,
 };
 pub use corpus_algebra::{
-    compute_dunning_g2, find_overlapping_pairs, maximal_disjoint_corpus_subset,
-    summarize_status_counts, wilson_ppm_interval, ContingencyComparison, ProportionInterval,
+    compare_calendar_rate_mix, compute_dunning_g2, find_overlapping_pairs, maximal_disjoint_corpus_subset,
+    summarize_status_counts, wilson_ppm_interval, CalendarRateComparison, CalendarRateStratum, ContingencyComparison, ProportionInterval,
 };
 pub use error::{Result, WordstrataError};
 pub use event_catalog::{all_print_events, match_events_near_year, HistoricalPrintEvent};
