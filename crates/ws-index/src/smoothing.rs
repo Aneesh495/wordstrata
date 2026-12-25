@@ -40,7 +40,7 @@ pub fn analyze_gap_aware_smoothing(
     half_window: usize,
     hampel_z_cutoff: f64,
 ) -> NativeTrendSummary {
-    let hw = half_window.max(1) as i16;
+    let hw = half_window.max(1);
     let obs_pts: Vec<(i16, f64)> = resp
         .series
         .iter()
@@ -52,7 +52,7 @@ pub fn analyze_gap_aware_smoothing(
         let mut slopes = Vec::new();
         for i in 0..obs_pts.len() {
             for j in (i + 1)..obs_pts.len() {
-                let dt = (obs_pts[j].0 - obs_pts[i].0) as f64;
+                let dt = f64::from(i32::from(obs_pts[j].0) - i32::from(obs_pts[i].0));
                 if dt > 0.0 {
                     slopes.push(((obs_pts[j].1 - obs_pts[i].1) / dt) * 10.0);
                 }
@@ -83,7 +83,7 @@ pub fn analyze_gap_aware_smoothing(
 
         let win_vals: Vec<f64> = obs_pts
             .iter()
-            .filter(|(y, _)| *y >= row.year.saturating_sub(hw) && *y <= row.year.saturating_add(hw))
+            .filter(|(y, _)| usize::from(y.abs_diff(row.year)) <= hw)
             .map(|(_, v)| *v)
             .collect();
 
