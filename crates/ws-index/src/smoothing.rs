@@ -129,3 +129,68 @@ pub fn analyze_gap_aware_smoothing(
         points,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::QueryCostMetrics;
+    use ws_core::{
+        AnnualObservation, CorpusId, LexicalCategory, QueryView, SeriesCoverageSummary,
+    };
+
+    #[test]
+    fn large_window_covers_the_full_observed_range_without_wrapping() {
+        let series = [(2000, 1.0), (2001, 3.0), (2002, 5.0), (2003, 7.0)]
+            .into_iter()
+            .map(|(year, ppm)| AnnualObservation {
+                year,
+                corpus: CorpusId::SyntheticOracle,
+                view: QueryView::StrictSurface,
+                status: ObservationStatus::Observed {
+                    match_count: 1,
+                    volume_count: 1,
+                    ppm,
+                    doc_rate_ppm: None,
+                },
+            })
+            .collect();
+        let resp = SeriesQueryResponse {
+            query: "test".into(),
+            canonical_term: "test".into(),
+            in_lexicon: true,
+            lexeme_id: Some(1),
+            category: LexicalCategory::CommonWord,
+            corpus: CorpusId::SyntheticOracle,
+            corpus_version: "fixture".into(),
+            view: QueryView::StrictSurface,
+            partition_complete: true,
+            series,
+            summary: SeriesCoverageSummary {
+                start_year: 2000,
+                end_year: 2003,
+                total_years: 4,
+                observed_years: 4,
+                censored_years: 0,
+                unavailable_years: 0,
+                measurable_zero_years: 0,
+                total_match_count: 4,
+                total_volume_count: 4,
+                peak_year: Some(2003),
+                peak_ppm: Some(7.0),
+                mean_observed_ppm: Some(4.0),
+            },
+            cost: QueryCostMetrics {
+                cache_hits: 0,
+                cache_misses: 0,
+                disk_bytes_read: 0,
+                elapsed_micros: 0,
+            },
+        };
+        for hw in [32768, 65536, usize::MAX] {
+            let result = analyze_gap_aware_smoothing(&resp, hw, 3.0);
+            assert_eq!(result.half_window, hw);
+            assert!(result.points.iter().all(|p| p.smoothed_ppm == Some(4.0)));
+            assert_eq!(result.theil_sen_ppm_per_decade, Some(20.0));
+        }
+    }
+}
