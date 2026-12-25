@@ -37,7 +37,11 @@ class BlockBootstrapResult:
 
 def stationary_bootstrap_indices(n: int, mean_block_len: float, rng: np.random.Generator) -> np.ndarray:
     """Draws Politis & Romano (1994) circular stationary bootstrap index sequence of length `n`."""
-    p_restart = 1.0 / max(mean_block_len, 1.0)
+    if isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n < 1:
+        raise ValueError("bootstrap series length must be a positive integer")
+    if not np.isfinite(mean_block_len) or mean_block_len < 1:
+        raise ValueError("bootstrap mean block length must be finite and at least one")
+    p_restart = 1.0 / mean_block_len
     idx = np.empty(n, dtype=int)
     pos = int(rng.integers(0, n))
     for t in range(n):
@@ -51,7 +55,12 @@ def stationary_bootstrap_indices(n: int, mean_block_len: float, rng: np.random.G
 
 def moving_block_bootstrap_indices(n: int, block_len: int, rng: np.random.Generator) -> np.ndarray:
     """Draws Kunsch overlapping moving-block bootstrap indices of exact length `n`."""
-    L = max(1, min(block_len, n))
+    if isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n < 1:
+        raise ValueError("bootstrap series length must be a positive integer")
+    if (isinstance(block_len, (bool, np.bool_)) or not isinstance(block_len, (int, np.integer))
+            or block_len < 1):
+        raise ValueError("bootstrap block length must be a positive integer")
+    L = min(block_len, n)
     n_blocks = int(np.ceil(n / float(L)))
     max_start = max(1, n - L + 1)
     starts = rng.integers(0, max_start, size=n_blocks)
