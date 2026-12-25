@@ -160,3 +160,136 @@ pub fn summarize_status_counts(statuses: &[ObservationStatus]) -> (usize, usize,
     }
     (obs, cens, zero, unavail)
 }
+
+
+/// Matching calendar stratum with explicit denominators for both corpora.
+/// Zero denominators are unsupported, never treated as a measured zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarRateStratum {
+    pub year: i16,
+    pub count_a: u64,
+    pub denom_a: u64,
+    pub count_b: u64,
+    pub denom_b: u64,
+}
+
+/// Descriptive composition diagnostic; equal-year standardization is a
+/// different estimand from pooling observed token denominators.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalendarRateComparison {
+    pub shared_years: usize,
+    pub overlapping_corpora: bool,
+    pub denominator_a: u64,
+    pub denominator_b: u64,
+    pub pooled_ppm_a: f64,
+    pub pooled_ppm_b: f64,
+    pub equal_year_ppm_a: f64,
+    pub equal_year_ppm_b: f64,
+    /// -1: A < B; 0: equal; +1: A > B. None means mixed/tied strata.
+    pub unanimous_strict_direction: Option<i8>,
+    pub pooled_direction: i8,
+    pub composition_reversal: bool,
+}
+
+fn compare_proportion(a: u64, na: u64, b: u64, nb: u64) -> i8 {
+    use std::cmp::Ordering;
+    match (u128::from(a) * u128::from(nb)).cmp(&(u128::from(b) * u128::from(na))) {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+/// Compare supplied paired calendar counts. Requires unique shared years
+/// and observed positive denominators for both arms. The reversal flag
+/// uses exact cross-products, not rounded displayed PPM. No causal or
+/// significance inference is implied, especially for overlapping corpora.
+pub fn compare_calendar_rate_mix(
+    corpus_a: CorpusId,
+    corpus_b: CorpusId,
+    strata: &[CalendarRateStratum],
+) -> Option<CalendarRateComparison> {
+    if strata.is_empty() {
+        return None;
+    }
+    let mut rows = strata.to_vec();
+    rows.sort_by_key(|row| row.year);
+    if rows.windows(2).any(|w| w[0].year == w[1].year) {
+        return None;
+    }
+    let (mut ca, mut na, mut cb, mut nb) = (0u64, 0u64, 0u64, 0u64);
+    let (mut sum_a, mut sum_b) = (0.0, 0.0);
+    let mut direction: Option<i8> = None;
+    let mut unanimous = true;
+    for row in &rows {
+        if row.denom_a == 0 || row.denom_b == 0 || row.count_a > row.denom_a || row.count_b > row.denom_b {
+            return None;
+        }
+        ca = ca.checked_add(row.count_a)?;
+        na = na.checked_add(row.denom_a)?;
+        cb = cb.checked_add(row.count_b)?;
+        nb = nb.checked_add(row.denom_b)?;
+        sum_a += row.count_a as f64 / row.denom_a as f64;
+        sum_b += row.count_b as f64 / row.denom_b as f64;
+        let sign = compare_proportion(row.count_a, row.denom_a, row.count_b, row.denom_b);
+        if sign == 0 || direction.is_some_and(|d| d != sign) {
+            unanimous = false;
+        }
+        direction = Some(sign);
+    }
+    let strict = if unanimous { direction } else { None };
+    let pooled = compare_proportion(ca, na, cb, nb);
+    Some(CalendarRateComparison {
+        shared_years: rows.len(),
+        overlapping_corpora: corpus_a.overlaps_with(corpus_b),
+        denominator_a: na,
+        denominator_b: nb,
+        pooled_ppm_a: (ca as f64 / na as f64) * 1e6,
+        pooled_ppm_b: (cb as f64 / nb as f64) * 1e6,
+        equal_year_ppm_a: (sum_a / rows.len() as f64) * 1e6,
+        equal_year_ppm_b: (sum_b / rows.len() as f64) * 1e6,
+        unanimous_strict_direction: strict,
+        pooled_direction: pooled,
+        composition_reversal: strict.is_some_and(|d| pooled == -d),
+    })
+}
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+
+    #[test]
+    fn calendar_mix_reverses_every_shared_year_and_balanced_control_does_not() {
+        let rows = [
+            CalendarRateStratum { year: 2000, count_a: 99, denom_a: 1100, count_b: 374, denom_b: 3400 },
+            CalendarRateStratum { year: 2001, count_a: 2485, denom_a: 3500, count_b: 162, denom_b: 200 },
+        ];
+        let a = CorpusId::EngUs2020;
+        let b = CorpusId::EngGb2020;
+        let r = compare_calendar_rate_mix(a, b, &rows).unwrap();
+        assert_eq!(r.unanimous_strict_direction, Some(-1));
+        assert_eq!(r.pooled_direction, 1);
+        assert!(r.composition_reversal);
+        assert!((r.equal_year_ppm_a - 400000.0).abs() < 1e-8);
+        assert!((r.equal_year_ppm_b - 460000.0).abs() < 1e-8);
+        assert_eq!(r, compare_calendar_rate_mix(a, b, &[rows[1], rows[0]]).unwrap());
+        let balanced = [CalendarRateStratum { count_b: 121, denom_b: 1100, ..rows[0] },
+            CalendarRateStratum { count_b: 2835, denom_b: 3500, ..rows[1] }];
+        assert!(!compare_calendar_rate_mix(a, b, &balanced).unwrap().composition_reversal);
+        assert!(compare_calendar_rate_mix(a, b, &[rows[0], rows[0]]).is_none());
+        assert!(compare_calendar_rate_mix(a, b, &[CalendarRateStratum { count_b: 0, denom_b: 0, ..rows[0] }]).is_none());
+    }
+
+    #[test]
+    fn exact_strict_direction_survives_binary64_near_ties_and_totals_do_not_wrap() {
+        let a = CorpusId::Eng2020;
+        let b = CorpusId::EngUs2020;
+        let row = CalendarRateStratum { year: 2000, count_a: u64::MAX - 1, denom_a: u64::MAX,
+            count_b: u64::MAX, denom_b: u64::MAX };
+        let r = compare_calendar_rate_mix(a, b, &[row]).unwrap();
+        assert_eq!(r.pooled_direction, -1);
+        assert!(r.overlapping_corpora);
+        assert!(!r.composition_reversal);
+        assert!(compare_calendar_rate_mix(a, b, &[row, CalendarRateStratum { year: 2001, ..row }]).is_none());
+    }
+}
