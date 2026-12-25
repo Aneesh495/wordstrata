@@ -40,7 +40,7 @@ pub fn analyze_gap_aware_smoothing(
     half_window: usize,
     hampel_z_cutoff: f64,
 ) -> NativeTrendSummary {
-    let hw = half_window.max(1) as i16;
+    let hw = half_window.max(1);
     let obs_pts: Vec<(i16, f64)> = resp
         .series
         .iter()
@@ -52,7 +52,7 @@ pub fn analyze_gap_aware_smoothing(
         let mut slopes = Vec::new();
         for i in 0..obs_pts.len() {
             for j in (i + 1)..obs_pts.len() {
-                let dt = (obs_pts[j].0 - obs_pts[i].0) as f64;
+                let dt = f64::from(i32::from(obs_pts[j].0) - i32::from(obs_pts[i].0));
                 if dt > 0.0 {
                     slopes.push(((obs_pts[j].1 - obs_pts[i].1) / dt) * 10.0);
                 }
@@ -83,7 +83,7 @@ pub fn analyze_gap_aware_smoothing(
 
         let win_vals: Vec<f64> = obs_pts
             .iter()
-            .filter(|(y, _)| *y >= row.year.saturating_sub(hw) && *y <= row.year.saturating_add(hw))
+            .filter(|(y, _)| usize::from(y.abs_diff(row.year)) <= hw)
             .map(|(_, v)| *v)
             .collect();
 
@@ -127,5 +127,70 @@ pub fn analyze_gap_aware_smoothing(
         theil_sen_ppm_per_decade: sen_slope,
         outlier_years: outliers,
         points,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::QueryCostMetrics;
+    use ws_core::{
+        AnnualObservation, CorpusId, LexicalCategory, QueryView, SeriesCoverageSummary,
+    };
+
+    #[test]
+    fn large_window_covers_the_full_observed_range_without_wrapping() {
+        let series = [(2000, 1.0), (2001, 3.0), (2002, 5.0), (2003, 7.0)]
+            .into_iter()
+            .map(|(year, ppm)| AnnualObservation {
+                year,
+                corpus: CorpusId::SyntheticOracle,
+                view: QueryView::StrictSurface,
+                status: ObservationStatus::Observed {
+                    match_count: 1,
+                    volume_count: 1,
+                    ppm,
+                    doc_rate_ppm: None,
+                },
+            })
+            .collect();
+        let resp = SeriesQueryResponse {
+            query: "test".into(),
+            canonical_term: "test".into(),
+            in_lexicon: true,
+            lexeme_id: Some(1),
+            category: LexicalCategory::CommonWord,
+            corpus: CorpusId::SyntheticOracle,
+            corpus_version: "fixture".into(),
+            view: QueryView::StrictSurface,
+            partition_complete: true,
+            series,
+            summary: SeriesCoverageSummary {
+                start_year: 2000,
+                end_year: 2003,
+                total_years: 4,
+                observed_years: 4,
+                censored_years: 0,
+                unavailable_years: 0,
+                measurable_zero_years: 0,
+                total_match_count: 4,
+                total_volume_count: 4,
+                peak_year: Some(2003),
+                peak_ppm: Some(7.0),
+                mean_observed_ppm: Some(4.0),
+            },
+            cost: QueryCostMetrics {
+                cache_hits: 0,
+                cache_misses: 0,
+                disk_bytes_read: 0,
+                elapsed_micros: 0,
+            },
+        };
+        for hw in [32768, 65536, usize::MAX] {
+            let result = analyze_gap_aware_smoothing(&resp, hw, 3.0);
+            assert_eq!(result.half_window, hw);
+            assert!(result.points.iter().all(|p| p.smoothed_ppm == Some(4.0)));
+            assert_eq!(result.theil_sen_ppm_per_decade, Some(20.0));
+        }
     }
 }
