@@ -152,3 +152,150 @@ mod tests {
         assert!(pair_tally(&vec![(0,0);4097]).is_none());
     }
 }
+
+/// Exact finite null distribution over labelled permutations of the second axis.
+/// Repeated values are enumerated once per distinct assignment and weighted by
+/// the multiplicity of permutations producing it, rather than mistaken for one
+/// labelled permutation. No empirical or asymptotic inference is claimed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PermutationNull {
+    pub observed_difference: i64,
+    pub distinct_assignments: u64,
+    pub labelled_assignments: u64,
+    pub two_sided_tail: u64,
+    pub histogram: Vec<(i64,u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NullOutcome {
+    Complete(PermutationNull),
+    Unknown { required_assignments: u64 },
+    Invalid,
+}
+
+fn factorial(n: usize) -> u64 {
+    (1..=n as u64).product()
+}
+
+fn difference(x: &[i64], y: &[i64]) -> i64 {
+    use std::cmp::Ordering::Equal;
+    let mut score = 0;
+    for i in 0..x.len() {
+        for j in i+1..x.len() {
+            let a = x[i].cmp(&x[j]);
+            let b = y[i].cmp(&y[j]);
+            if a != Equal && b != Equal {
+                score += if a == b { 1 } else { -1 };
+            }
+        }
+    }
+    score
+}
+
+pub fn permutation_null(rows: &[(i64,i64)], budget: u64) -> NullOutcome {
+    use std::collections::BTreeMap;
+    if !(2..=9).contains(&rows.len()) {
+        return NullOutcome::Invalid;
+    }
+    let Some(observed) = pair_tally(rows) else { return NullOutcome::Invalid; };
+    if observed.tau_b_squared().is_none() {
+        return NullOutcome::Invalid;
+    }
+    let (x, mut y): (Vec<_>,Vec<_>) = rows.iter().copied().unzip();
+    y.sort_unstable();
+    let mut buckets: Vec<(i64,usize)> = y.chunk_by(|a,b| a==b).map(|g| (g[0],g.len())).collect();
+    let multiplicity: u64 = buckets.iter().map(|(_,n)| factorial(*n)).product();
+    let labelled = factorial(x.len());
+    let required = labelled/multiplicity;
+    if budget < required {
+        return NullOutcome::Unknown { required_assignments: required };
+    }
+    fn visit(x: &[i64], values: &mut Vec<i64>, buckets: &mut [(i64,usize)],
+             histogram: &mut BTreeMap<i64,u64>, multiplicity: u64) {
+        if values.len()==x.len() {
+            *histogram.entry(difference(x,values)).or_default() += multiplicity;
+            return;
+        }
+        for i in 0..buckets.len() {
+            if buckets[i].1!=0 {
+                buckets[i].1-=1;
+                values.push(buckets[i].0);
+                visit(x,values,buckets,histogram,multiplicity);
+                values.pop();
+                buckets[i].1+=1;
+            }
+        }
+    }
+    let mut histogram = BTreeMap::new();
+    visit(&x,&mut Vec::new(),&mut buckets,&mut histogram,multiplicity);
+    let observed_difference = observed.concordant as i64-observed.discordant as i64;
+    let two_sided_tail = histogram.iter().filter(|(score,_)| score.abs()>=observed_difference.abs())
+        .map(|(_,mass)| *mass).sum();
+    NullOutcome::Complete(PermutationNull {
+        observed_difference, distinct_assignments: required, labelled_assignments: labelled,
+        two_sided_tail, histogram: histogram.into_iter().collect(),
+    })
+}
+
+#[cfg(test)]
+mod null_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    // Independent labelled index permutation enumeration and earlier direct
+    // pair comparator. Equal values produce repeated labelled assignments.
+    fn labelled_oracle(rows: &[(i64,i64)]) -> BTreeMap<i64,u64> {
+        fn visit(rows: &[(i64,i64)], indices: &mut [usize], i: usize, out: &mut BTreeMap<i64,u64>) {
+            if i == indices.len() {
+                let paired: Vec<_> = rows.iter().zip(indices.iter()).map(|(p,j)| (p.0,rows[*j].1)).collect();
+                let t = super::tests::direct(&paired);
+                *out.entry(t.concordant as i64-t.discordant as i64).or_default() += 1;
+                return;
+            }
+            for j in i..indices.len() {
+                indices.swap(i,j);
+                visit(rows,indices,i+1,out);
+                indices.swap(i,j);
+            }
+        }
+        let mut out=BTreeMap::new();
+        visit(rows,&mut (0..rows.len()).collect::<Vec<_>>(),0,&mut out);
+        out
+    }
+
+    #[test]
+    fn ordinal_null_matches_independent_labelled_permutations() {
+        for code in 0..729 {
+            let mut v=code;
+            let rows: Vec<_>=(0..3).map(|_| {
+                let a=v%3;v/=3;
+                let b=v%3;v/=3;
+                (a,b)
+            }).collect();
+            let result=permutation_null(&rows,6);
+            if pair_tally(&rows).unwrap().tau_b_squared().is_none() {
+                assert_eq!(result,NullOutcome::Invalid);
+            } else if let NullOutcome::Complete(null)=result {
+                let expected=labelled_oracle(&rows);
+                assert_eq!(null.histogram,expected.into_iter().collect::<Vec<_>>());
+                assert_eq!(null.histogram.iter().map(|x|x.1).sum::<u64>(),6);
+            } else { panic!("expected complete exact distribution"); }
+        }
+    }
+
+    #[test]
+    fn ordinal_null_tie_multiplicity_and_budget_are_exact() {
+        let rows=[(0,0),(0,1),(1,1),(2,2)];
+        assert_eq!(permutation_null(&rows,11),NullOutcome::Unknown{required_assignments:12});
+        let NullOutcome::Complete(null)=permutation_null(&rows,12) else { panic!() };
+        assert_eq!(null.labelled_assignments,24);
+        assert_eq!(null.distinct_assignments,12);
+        assert_eq!(null.histogram,labelled_oracle(&rows).into_iter().collect::<Vec<_>>());
+        let ordered=[(0,0),(1,1),(2,2),(3,3)];
+        let NullOutcome::Complete(extreme)=permutation_null(&ordered,24) else { panic!() };
+        assert_eq!(extreme.two_sided_tail,2);
+        assert_eq!(extreme.labelled_assignments,24);
+        assert_eq!(permutation_null(&[(1,1),(1,2)],24),NullOutcome::Invalid);
+        assert_eq!(permutation_null(&[(1,1);10],u64::MAX),NullOutcome::Invalid);
+    }
+}
