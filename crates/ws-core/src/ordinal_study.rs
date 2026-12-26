@@ -299,3 +299,128 @@ mod null_tests {
         assert_eq!(permutation_null(&[(1,1);10],u64::MAX),NullOutcome::Invalid);
     }
 }
+
+/// Independent direct comparison of all unordered pairs, without sorting or
+/// a Fenwick tree. Useful in detached verification of a mathematical tally.
+pub fn verify_pair_tally(rows: &[(i64,i64)], claimed: PairTally) -> bool {
+    use std::cmp::Ordering::{Equal, Less, Greater};
+    if rows.len() > 4096 { return false; }
+    let mut direct = PairTally::default();
+    for i in 0..rows.len() {
+        for j in i+1..rows.len() {
+            match (rows[i].0.cmp(&rows[j].0),rows[i].1.cmp(&rows[j].1)) {
+                (Equal,Equal) => direct.tie_both += 1,
+                (Equal,_) => direct.tie_x_only += 1,
+                (_,Equal) => direct.tie_y_only += 1,
+                (Less,Less) | (Greater,Greater) => direct.concordant += 1,
+                _ => direct.discordant += 1,
+            }
+        }
+    }
+    direct == claimed
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Replay {
+    Verified,
+    Rejected,
+    Unknown { required_labelled_assignments: u64 },
+}
+
+/// Detached replay by literal labelled-index permutations, not the
+/// producer's distinct-multiplicity recursion. Counts every label exactly.
+pub fn verify_permutation_null(rows: &[(i64,i64)], claim: &PermutationNull, budget: u64) -> Replay {
+    use std::collections::{BTreeMap,BTreeSet};
+    if !(2..=9).contains(&rows.len()) { return Replay::Rejected; }
+    if rows.iter().all(|p| p.0==rows[0].0) || rows.iter().all(|p| p.1==rows[0].1) {
+        return Replay::Rejected;
+    }
+    let required = factorial(rows.len());
+    if claim.labelled_assignments != required { return Replay::Rejected; }
+    if budget < required { return Replay::Unknown { required_labelled_assignments:required }; }
+    fn visit(rows: &[(i64,i64)], indices: &mut [usize], pos:usize,
+             scores:&mut BTreeMap<i64,u64>, assignments:&mut BTreeSet<Vec<i64>>) {
+        if pos==indices.len() {
+            let y:Vec<_>=indices.iter().map(|i| rows[*i].1).collect();
+            let mut score=0;
+            for a in 0..rows.len() {
+                for b in a+1..rows.len() {
+                    let sign=|x:i64,z:i64| if x<z {-1} else if x>z {1} else {0};
+                    score += sign(rows[a].0,rows[b].0)*sign(y[a],y[b]);
+                }
+            }
+            *scores.entry(score).or_default()+=1;
+            assignments.insert(y);
+            return;
+        }
+        for i in pos..indices.len() {
+            indices.swap(pos,i);
+            visit(rows,indices,pos+1,scores,assignments);
+            indices.swap(pos,i);
+        }
+    }
+    let mut histogram=BTreeMap::new();
+    let mut assignments=BTreeSet::new();
+    visit(rows,&mut (0..rows.len()).collect::<Vec<_>>(),0,&mut histogram,&mut assignments);
+    let observed=rows.iter().enumerate().map(|(i,a)| rows[i+1..].iter().map(|b| {
+        let x=if a.0<b.0 {-1} else if a.0>b.0 {1} else {0};
+        let y=if a.1<b.1 {-1} else if a.1>b.1 {1} else {0};
+        x*y
+    }).sum::<i64>()).sum::<i64>();
+    let tail=histogram.iter().filter(|(k,_)| k.abs() >= observed.abs()).map(|(_,v)| *v).sum::<u64>();
+    if claim.observed_difference==observed && claim.distinct_assignments==assignments.len() as u64 &&
+       claim.two_sided_tail==tail && claim.histogram==histogram.into_iter().collect::<Vec<_>>() {
+        Replay::Verified
+    } else {
+        Replay::Rejected
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn ordinal_fixed_marginals_keep_tau_denominator_constant() {
+        for code in 0..729 {
+            let mut v=code;
+            let rows: Vec<_>=(0..3).map(|_| {
+                let a=v%3;v/=3;
+                let b=v%3;v/=3;
+                (a,b)
+            }).collect();
+            let denom=|x: PairTally| (x.concordant+x.discordant+x.tie_x_only)*
+                                     (x.concordant+x.discordant+x.tie_y_only);
+            let baseline=denom(pair_tally(&rows).unwrap());
+            for order in [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]] {
+                let permuted:Vec<_>=rows.iter().zip(order.iter()).map(|(p,i)| (p.0,rows[*i].1)).collect();
+                assert_eq!(denom(pair_tally(&permuted).unwrap()),baseline);
+            }
+        }
+    }
+
+    #[test]
+    fn ordinal_detached_replay_rejects_changed_mathematical_claims() {
+        let rows=[(0,0),(0,1),(1,1),(2,2)];
+        let t=pair_tally(&rows).unwrap();
+        assert!(verify_pair_tally(&rows,t));
+        let mut forged=t;
+        forged.tie_both+=1;
+        assert!(!verify_pair_tally(&rows,forged));
+        let NullOutcome::Complete(w)=permutation_null(&rows,12) else { panic!() };
+        assert_eq!(verify_permutation_null(&rows,&w,23),Replay::Unknown{required_labelled_assignments:24});
+        assert_eq!(verify_permutation_null(&rows,&w,24),Replay::Verified);
+        for field in 0..5 {
+            let mut forged=w.clone();
+            match field {
+                0=>forged.labelled_assignments+=1,
+                1=>forged.distinct_assignments+=1,
+                2=>forged.observed_difference+=1,
+                3=>forged.two_sided_tail+=1,
+                _=>forged.histogram[0].1+=1,
+            }
+            assert_eq!(verify_permutation_null(&rows,&forged,24),Replay::Rejected);
+        }
+        assert_eq!(verify_permutation_null(&[(0,0),(0,1),(1,1),(2,0)],&w,24),Replay::Rejected);
+    }
+}
