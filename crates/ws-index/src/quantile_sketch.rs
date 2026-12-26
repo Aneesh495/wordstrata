@@ -18,10 +18,20 @@ pub struct StreamingTDigest {
     max_val: f64,
 }
 
+// Preserve finite convex combinations even when the endpoints have opposite signs.
+fn interpolate(a: f64, b: f64, fraction: f64) -> f64 {
+    let t = fraction.clamp(0.0, 1.0);
+    if a.is_sign_negative() != b.is_sign_negative() {
+        (1.0 - t) * a + t * b
+    } else {
+        a + t * (b - a)
+    }
+}
+
 impl StreamingTDigest {
     pub fn new(compression_delta: f64) -> Self {
         Self {
-            compression_delta: compression_delta.clamp(10.0, 500.0),
+            compression_delta: if compression_delta.is_nan() { 100.0 } else { compression_delta.clamp(10.0, 500.0) },
             centroids: Vec::new(),
             total_weight: 0.0,
             min_val: f64::INFINITY,
@@ -30,7 +40,7 @@ impl StreamingTDigest {
     }
 
     pub fn push(&mut self, value: f64, weight: f64) {
-        if !value.is_finite() || weight <= 0.0 {
+        if !value.is_finite() || !weight.is_finite() || weight <= 0.0 || !(self.total_weight + weight).is_finite() {
             return;
         }
         self.min_val = self.min_val.min(value);
@@ -54,7 +64,7 @@ impl StreamingTDigest {
                 .partial_cmp(&b.mean)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        let total = self.total_weight.max(1e-12);
+        let total = self.total_weight;
         let mut merged: Vec<Centroid> = Vec::with_capacity(self.centroids.len());
         let mut cur = self.centroids[0].clone();
         let mut cum_weight = 0.0f64;
@@ -70,7 +80,7 @@ impl StreamingTDigest {
             let limit = max_bin_size(q_mid, self.compression_delta);
             if cur.weight + next.weight <= limit {
                 let w_tot = cur.weight + next.weight;
-                cur.mean = (cur.mean * cur.weight + next.mean * next.weight) / w_tot;
+                cur.mean = interpolate(cur.mean, next.mean, next.weight / w_tot);
                 cur.weight = w_tot;
             } else {
                 cum_weight += cur.weight;
@@ -84,38 +94,76 @@ impl StreamingTDigest {
 
     /// Estimates quantile `q` in `[0.0, 1.0]` using piecewise-linear midpoint interpolation.
     pub fn quantile(&mut self, q: f64) -> Option<f64> {
-        if self.centroids.is_empty() {
+        if self.centroids.is_empty() || !q.is_finite() {
             return None;
         }
         self.compress();
         let qc = q.clamp(0.0, 1.0);
+        if qc == 0.0 { return Some(self.min_val); }
+        if qc == 1.0 { return Some(self.max_val); }
         if self.centroids.len() == 1 {
             return Some(self.centroids[0].mean);
         }
-        let target = qc * self.total_weight;
+        let target = qc;
         let first = &self.centroids[0];
-        if target <= first.weight * 0.5 {
-            let frac = target / (first.weight * 0.5).max(1e-12);
-            return Some(self.min_val + frac * (first.mean - self.min_val));
+        let first_mid = (first.weight / self.total_weight) * 0.5;
+        if target <= first_mid {
+            return Some(interpolate(self.min_val, first.mean, target / first_mid));
         }
-        let mut cum = first.weight * 0.5;
+        let mut cum = first_mid;
         for w_pair in self.centroids.windows(2) {
             let left = &w_pair[0];
             let right = &w_pair[1];
-            let delta = (left.weight + right.weight) * 0.5;
-            if cum + delta >= target {
-                let frac = (target - cum) / delta.max(1e-12);
-                return Some(left.mean + frac * (right.mean - left.mean));
+            let delta = ((left.weight + right.weight) / self.total_weight) * 0.5;
+            if delta > 0.0 && cum + delta >= target {
+                let frac = (target - cum) / delta;
+                return Some(interpolate(left.mean, right.mean, frac));
             }
             cum += delta;
         }
         let last = self.centroids.last().unwrap();
-        let rem = (self.total_weight - cum).max(1e-12);
-        let frac = ((target - cum) / rem).clamp(0.0, 1.0);
-        Some(last.mean + frac * (self.max_val - last.mean))
+        let rem = 1.0 - cum;
+        if rem <= 0.0 { return Some(last.mean); }
+        Some(interpolate(last.mean, self.max_val, (target - cum) / rem))
     }
 
     pub fn count(&self) -> f64 {
         self.total_weight
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finite_weights_and_queries_preserve_the_sketch() {
+        let mut d = StreamingTDigest::new(100.0);
+        d.push(7.0, 2.0);
+        for w in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
+            d.push(-100.0, w);
+        }
+        assert_eq!(d.count(), 2.0);
+        assert_eq!(d.quantile(0.0), Some(7.0));
+        assert_eq!(d.quantile(f64::NAN), None);
+        assert_eq!(d.quantile(f64::INFINITY), None);
+        let mut huge = StreamingTDigest::new(100.0);
+        huge.push(1.0, 1e308);
+        huge.push(2.0, 1e308);
+        assert_eq!(huge.count(), 1e308);
+        assert_eq!(huge.quantile(1.0), Some(1.0));
+    }
+
+    #[test]
+    fn scale_and_opposite_sign_interpolation_are_finite() {
+        for weight in [1.0, 1e-200, 1e200] {
+            let mut d = StreamingTDigest::new(100.0);
+            d.push(-1e308, weight);
+            d.push(1e308, weight);
+            assert_eq!(d.quantile(0.0), Some(-1e308));
+            assert_eq!(d.quantile(0.5), Some(0.0));
+            assert_eq!(d.quantile(1.0), Some(1e308));
+        }
+        assert!(interpolate(1e308, 1.1e308, 0.5).is_finite());
     }
 }
