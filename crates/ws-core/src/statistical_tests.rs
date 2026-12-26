@@ -569,3 +569,55 @@ mod extreme_median_tests {
         assert_eq!(slice_median(&[1.0, 3.0]), 2.0);
     }
 }
+
+/// Exact variance of the sum of k entries sampled uniformly without
+/// replacement from a bounded finite integer population. Unlike multiplying
+/// the with-replacement variance by k, the finite-population correction
+/// accounts for dependence. Returned numerator/denominator is reduced.
+/// Deliberately bounded abstract statistic: 1..64 entries, |entry| <= 10^9.
+pub fn finite_sample_sum_variance(values: &[i64], k: usize) -> Option<(u128,u128)> {
+    let n=values.len();
+    if n==0 || n>64 || k>n || values.iter().any(|&v| !(-1_000_000_000..=1_000_000_000).contains(&v)) {
+        return None;
+    }
+    if n==1 || k==0 || k==n {
+        return Some((0,1));
+    }
+    let count=n as i128;
+    let sum: i128=values.iter().map(|&v| i128::from(v)).sum();
+    let square_sum: i128=values.iter().map(|&v| i128::from(v)*i128::from(v)).sum();
+    let numerator=(k as i128)*(count-k as i128)*(count*square_sum-sum*sum);
+    let denominator=count*count*(count-1);
+    let (mut a,mut b)=(numerator as u128,denominator as u128);
+    while b!=0 { let r=a%b; a=b; b=r; }
+    Some((numerator as u128/a,denominator as u128/a))
+}
+
+#[cfg(test)]
+mod finite_population_tests {
+    use super::*;
+    #[test]
+    fn finite_population_sum_variance_matches_all_small_signed_assignment_oracles() {
+        for code in 0..625 {
+            let mut code=code;
+            let mut data=[0i64;4];
+            for v in &mut data { *v=(code%5) as i64-2; code/=5; }
+            for k in 0..=4 {
+                let sums: Vec<i128>=(0u32..16).filter(|m|m.count_ones()==k as u32)
+                    .map(|m| data.iter().enumerate().filter(|(i,_)|m&(1<<*i)!=0)
+                        .map(|(_,v)|i128::from(*v)).sum()).collect();
+                let n=sums.len() as i128;
+                let sum:i128=sums.iter().sum();
+                let sq:i128=sums.iter().map(|x|x*x).sum();
+                let (num,den)=finite_sample_sum_variance(&data,k).unwrap();
+                assert_eq!(num as i128*n*n,(n*sq-sum*sum)*den as i128);
+            }
+        }
+        assert_eq!(finite_sample_sum_variance(&[0,0,1,1],2),Some((1,3)));
+        assert_eq!(finite_sample_sum_variance(&[9],1),Some((0,1)));
+        assert!(finite_sample_sum_variance(&[],0).is_none());
+        assert!(finite_sample_sum_variance(&[i64::MIN],1).is_none());
+        assert!(finite_sample_sum_variance(&[1,2],3).is_none());
+        assert!(finite_sample_sum_variance(&[0;65],3).is_none());
+    }
+}
