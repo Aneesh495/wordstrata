@@ -424,3 +424,148 @@ mod replay_tests {
         assert_eq!(verify_permutation_null(&[(0,0),(0,1),(1,1),(2,0)],&w,24),Replay::Rejected);
     }
 }
+
+/** Canonical detached finite-study certificate. The bound is only for this
+ * synthetic integer study, not the corpus or production interface. */
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct OrdinalCertificate {
+    pub rows: Vec<(i64,i64)>,
+    pub tally: PairTally,
+    pub signed_square: SignedSquare,
+    pub null: PermutationNull,
+}
+
+impl OrdinalCertificate {
+    /// Complete only if the entire bounded null distribution was enumerated.
+    pub fn build(rows:&[(i64,i64)], budget:u64) -> Option<Self> {
+        let tally=pair_tally(rows)?;
+        let signed_square=tally.tau_b_squared()?;
+        let NullOutcome::Complete(null)=permutation_null(rows,budget) else { return None; };
+        Some(Self { rows:rows.to_vec(),tally,signed_square,null })
+    }
+
+    /// Exact source comparison, direct pair tally and independent labelled replay.
+    /// A budget shortfall is not verification.
+    pub fn verify(&self, expected_rows:&[(i64,i64)], budget:u64) -> Replay {
+        if self.rows!=expected_rows ||
+           !verify_pair_tally(expected_rows,self.tally) ||
+           self.tally.tau_b_squared()!=Some(self.signed_square) {
+            return Replay::Rejected;
+        }
+        verify_permutation_null(expected_rows,&self.null,budget)
+    }
+
+    /// Single canonical representation with ascending histogram keys.
+    pub fn encode(&self) -> String {
+        use std::fmt::Write;
+        let mut out=String::from("WORDSTRATA-ORDINAL 1\n");
+        writeln!(&mut out,"rows {}",self.rows.len()).unwrap();
+        for &(x,y) in &self.rows { writeln!(&mut out,"{x} {y}").unwrap(); }
+        let t=self.tally;
+        writeln!(&mut out,"tally {} {} {} {} {}",t.concordant,t.discordant,
+                 t.tie_x_only,t.tie_y_only,t.tie_both).unwrap();
+        let s=self.signed_square;
+        writeln!(&mut out,"square {} {} {}",s.sign,s.numerator,s.denominator).unwrap();
+        let n=&self.null;
+        writeln!(&mut out,"null {} {} {} {}",n.observed_difference,n.distinct_assignments,
+                 n.labelled_assignments,n.two_sided_tail).unwrap();
+        writeln!(&mut out,"bins {}",n.histogram.len()).unwrap();
+        for &(score,mass) in &n.histogram { writeln!(&mut out,"{score} {mass}").unwrap(); }
+        out.push_str("end\n");
+        out
+    }
+
+    /// Decode only bounded canonical syntax. This is not an acceptance
+    /// certificate until independent verification succeeds.
+    pub fn decode(text:&str) -> Option<Self> {
+        if text.len()>8192 { return None; }
+        let mut it=text.split_ascii_whitespace();
+        fn take<T:std::str::FromStr>(it:&mut std::str::SplitAsciiWhitespace<'_>) -> Option<T> {
+            it.next()?.parse().ok()
+        }
+        if it.next()?!="WORDSTRATA-ORDINAL" || it.next()?!="1" || it.next()?!="rows" { return None; }
+        let count:usize=take(&mut it)?;
+        if !(2..=9).contains(&count) { return None; }
+        let mut rows=Vec::with_capacity(count);
+        for _ in 0..count { rows.push((take(&mut it)?,take(&mut it)?)); }
+        if it.next()?!="tally" { return None; }
+        let tally=PairTally { concordant:take(&mut it)?,discordant:take(&mut it)?,
+            tie_x_only:take(&mut it)?,tie_y_only:take(&mut it)?,tie_both:take(&mut it)? };
+        if it.next()?!="square" { return None; }
+        let signed_square=SignedSquare { sign:take(&mut it)?,numerator:take(&mut it)?,
+                                            denominator:take(&mut it)? };
+        if it.next()?!="null" { return None; }
+        let observed_difference=take(&mut it)?;
+        let distinct_assignments=take(&mut it)?;
+        let labelled_assignments=take(&mut it)?;
+        let two_sided_tail=take(&mut it)?;
+        if it.next()?!="bins" { return None; }
+        let bins:usize=take(&mut it)?;
+        if !(1..=73).contains(&bins) { return None; }
+        let mut histogram=Vec::with_capacity(bins);
+        for _ in 0..bins {
+            let score:i64=take(&mut it)?;
+            let mass:u64=take(&mut it)?;
+            if !(-36..=36).contains(&score) || mass==0 || mass>362880 ||
+                histogram.last().is_some_and(|(prev,_)| *prev>=score) { return None; }
+            histogram.push((score,mass));
+        }
+        if it.next()?!="end" || it.next().is_some() { return None; }
+        let null=PermutationNull { observed_difference,distinct_assignments,
+                                    labelled_assignments,two_sided_tail,histogram };
+        let result=Self { rows,tally,signed_square,null };
+        if result.encode()==text { Some(result) } else { None }
+    }
+}
+
+#[cfg(test)]
+mod certificate_tests {
+    use super::*;
+    #[test]
+    fn ordinal_certificate_canonical_roundtrip_and_tamper() {
+        let rows=[(0,0),(0,1),(1,1),(2,2)];
+        let cert=OrdinalCertificate::build(&rows,12).unwrap();
+        let text=cert.encode();
+        let parsed=OrdinalCertificate::decode(&text).unwrap();
+        assert_eq!(parsed,cert);
+        assert_eq!(parsed.verify(&rows,23),Replay::Unknown{required_labelled_assignments:24});
+        assert_eq!(parsed.verify(&rows,24),Replay::Verified);
+        for malformed in [text.trim_end().to_string(),format!("{text}extra"),
+            text.replace("rows 4","rows 04"),text.replace("rows 4","rows 999999999")] {
+            assert!(OrdinalCertificate::decode(&malformed).is_none());
+        }
+        assert!(OrdinalCertificate::decode(&" ".repeat(8193)).is_none());
+        assert!(OrdinalCertificate::build(&rows,11).is_none());
+        for field in 0..7 {
+            let mut edited=cert.clone();
+            match field {
+                0=>edited.rows[0].0=-1,
+                1=>edited.tally.tie_x_only+=1,
+                2=>edited.signed_square.numerator+=1,
+                3=>edited.null.observed_difference+=1,
+                4=>edited.null.distinct_assignments+=1,
+                5=>edited.null.two_sided_tail+=1,
+                _=>edited.null.histogram[0].1+=1,
+            }
+            let altered=OrdinalCertificate::decode(&edited.encode()).unwrap();
+            assert_eq!(altered.verify(&rows,24),Replay::Rejected);
+        }
+    }
+
+    #[test]
+    fn ordinal_certificate_nine_rows_explicit_labelled_barrier() {
+        let rows:Vec<_>=(0..9).map(|i| (i/2,i%3)).collect();
+        let cert=OrdinalCertificate::build(&rows,1680).unwrap();
+        let parsed=OrdinalCertificate::decode(&cert.encode()).unwrap();
+        assert_eq!(parsed.null.distinct_assignments,1680);
+        assert_eq!(parsed.null.labelled_assignments,362880);
+        assert_eq!(parsed.null.observed_difference,7);
+        assert_eq!(parsed.null.two_sided_tail,177120);
+        assert_eq!(parsed.null.histogram.len(),43);
+        assert_eq!(parsed.null.histogram.first(),Some(&(-26,432)));
+        assert_eq!(parsed.null.histogram.last(),Some(&(26,432)));
+        assert_eq!(parsed.null.histogram.iter().map(|p|p.1).sum::<u64>(),362880);
+        assert_eq!(parsed.verify(&rows,362879),Replay::Unknown{required_labelled_assignments:362880});
+        assert_eq!(parsed.verify(&rows,362880),Replay::Verified);
+    }
+}
