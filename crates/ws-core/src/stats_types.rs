@@ -169,3 +169,70 @@ pub fn audit_benford_first_digits(counts: &[u64]) -> BenfordAuditResult {
         mean_abs_deviation: mad / 9.0,
     }
 }
+
+
+/// Exact integer moment diagnostics for small synthetic scalar samples.
+/// Equal first two power sums need not imply equal shape. The numerators
+/// below divide by n^3 and n^4 for population central moments respectively.
+/// Domain bounds keep every intermediate strictly within signed i128.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactShapeMoments {
+    pub count: usize,
+    pub power_sums: [i128; 4],
+    pub centered_third_numerator: i128,
+    pub centered_fourth_numerator: i128,
+}
+
+pub fn exact_shape_moments(values: &[i64]) -> Option<ExactShapeMoments> {
+    if values.is_empty() || values.len() > 256 ||
+        values.iter().any(|&x| !(-1_000_000..=1_000_000).contains(&x)) {
+        return None;
+    }
+    let mut sums = [0i128; 4];
+    for &x in values {
+        let x = i128::from(x);
+        let mut power = x;
+        for s in &mut sums {
+            *s += power;
+            power *= x;
+        }
+    }
+    let n = values.len() as i128;
+    let [a,b,c,d] = sums;
+    Some(ExactShapeMoments {
+        count: values.len(), power_sums: sums,
+        centered_third_numerator: n*n*c - 3*n*a*b + 2*a*a*a,
+        centered_fourth_numerator: n*n*n*d - 4*n*n*a*c + 6*n*a*a*b - 3*a*a*a*a,
+    })
+}
+
+#[cfg(test)]
+mod exact_shape_tests {
+    use super::*;
+
+    #[test]
+    fn exact_shape_numerators_match_direct_centered_integer_oracle() {
+        for code in 0..2401 {
+            let mut k = code;
+            let xs: Vec<i64> = (0..4).map(|_| { let x = k % 7 - 3; k /= 7; x }).collect();
+            let m = exact_shape_moments(&xs).unwrap();
+            let n = xs.len() as i128;
+            let sum = xs.iter().map(|&x| i128::from(x)).sum::<i128>();
+            let res = xs.iter().map(|&x| n*i128::from(x)-sum).collect::<Vec<_>>();
+            assert_eq!(n*m.centered_third_numerator, res.iter().map(|x| x.pow(3)).sum::<i128>());
+            assert_eq!(n*m.centered_fourth_numerator, res.iter().map(|x| x.pow(4)).sum::<i128>());
+        }
+        let a = exact_shape_moments(&[-3,-3,0,0]).unwrap();
+        let b = exact_shape_moments(&[-3,-2,-2,1]).unwrap();
+        assert_eq!(a.power_sums[..2], b.power_sums[..2]);
+        assert_ne!(a.centered_third_numerator,b.centered_third_numerator);
+        let c = exact_shape_moments(&[-3,-1,-1,0,0,2]).unwrap();
+        let d = exact_shape_moments(&[-2,-2,-2,1,1,1]).unwrap();
+        assert_eq!(c.power_sums[..3],d.power_sums[..3]);
+        assert_ne!(c.centered_fourth_numerator,d.centered_fourth_numerator);
+        assert!(exact_shape_moments(&[i64::MIN]).is_none());
+        assert!(exact_shape_moments(&[]).is_none());
+        let extreme = vec![1_000_000;256];
+        assert_eq!(exact_shape_moments(&extreme).unwrap().centered_fourth_numerator,0);
+    }
+}
