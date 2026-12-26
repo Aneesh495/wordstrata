@@ -31,11 +31,12 @@ impl YearInterval {
         })
     }
 
+    /// Cardinality of the closed interval; widened before subtracting endpoints.
     pub fn len_years(self) -> usize {
         if self.end_year < self.start_year {
             0
         } else {
-            (self.end_year - self.start_year + 1) as usize
+            (i32::from(self.end_year) - i32::from(self.start_year) + 1) as usize
         }
     }
 
@@ -226,5 +227,23 @@ mod coverage_depth_tests {
         assert_eq!(year_coverage_depth(window, &[YearInterval { start_year: start + 5, end_year: start + 6 }]),
                    Some(BTreeMap::from([(0,5)])));
         assert!(year_coverage_depth(window, &[YearInterval { start_year: start+1, end_year: start }]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod interval_cardinality_tests {
+    use super::*;
+    #[test]
+    fn closed_cardinality_is_exact_across_signed_endpoints() {
+        let ends = [i16::MIN, -100, -1, 0, 1, 100, i16::MAX];
+        for start in ends {
+            for end in ends {
+                let interval = YearInterval { start_year: start, end_year: end };
+                let expected = if start <= end { (i32::from(start)..=i32::from(end)).count() } else { 0 };
+                assert_eq!(interval.len_years(), expected);
+            }
+        }
+        assert_eq!(YearInterval { start_year: MIN_VALID_YEAR, end_year: MAX_VALID_YEAR }.len_years(),
+                   (i32::from(MIN_VALID_YEAR)..=i32::from(MAX_VALID_YEAR)).count());
     }
 }
