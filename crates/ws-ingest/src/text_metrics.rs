@@ -68,7 +68,7 @@ fn compute_decade_stats(
         type_token_ratio: (v as f64) / n_f,
         herdans_c,
         yules_k,
-        mean_doc_length_tokens: n_f / (docs.max(1) as f64),
+        mean_doc_length_tokens: (total_tokens as f64) / (docs.max(1) as f64),
         mean_token_chars: (total_chars as f64) / n_f,
     }
 }
@@ -105,4 +105,23 @@ pub fn profile_jsonl_stylometry_by_decade(jsonl_path: &Path) -> Result<Vec<EraSt
         .into_iter()
         .map(|(dec, (docs, counts, chars))| compute_decade_stats(dec, docs, &counts, chars))
         .collect())
+}
+
+#[cfg(test)]
+mod mean_document_length_tests {
+    use super::*;
+
+    #[test]
+    fn empty_token_population_has_zero_mean_document_length() {
+        for documents in [0, 1, 3, 100] {
+            let stats = compute_decade_stats(1900, documents, &HashMap::new(), 0);
+            assert_eq!(stats.total_tokens, 0);
+            assert_eq!(stats.mean_doc_length_tokens, 0.0);
+            assert_eq!(stats.type_token_ratio, 0.0);
+        }
+        let counts = HashMap::from([("word".to_string(), 2u64), ("text".to_string(), 4u64)]);
+        let stats = compute_decade_stats(1900, 3, &counts, 24);
+        assert_eq!(stats.mean_doc_length_tokens, 2.0);
+        assert_eq!(stats.mean_token_chars, 4.0);
+    }
 }
