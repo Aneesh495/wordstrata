@@ -357,6 +357,25 @@ mod tests {
     }
 
     #[test]
+    fn holt_linear_fixture_starts_at_first_observation_and_preserves_exact_trend() {
+        let series = [observed(2000, 2.0), observed(2001, 5.0), observed(2004, 14.0)];
+        for (alpha, beta) in [(0.2, 0.3), (0.7, 0.5)] {
+            let out = double_exponential_smooth(&series, alpha, beta, 2);
+            assert_eq!(out.observed_count, 3);
+            assert_eq!(out.points[0].fitted_or_forecast, 2.0);
+            assert_eq!(out.points[0].level, 2.0);
+            assert!((out.rmse).abs() < 1e-12);
+            for (point, expected) in out.points.iter().zip([2.0, 5.0, 14.0, 17.0, 20.0]) {
+                assert!((point.fitted_or_forecast - expected).abs() < 1e-12);
+                assert!((point.trend - 3.0).abs() < 1e-12);
+            }
+        }
+        let single = double_exponential_smooth(&series[..1], 0.5, 0.5, 1);
+        assert_eq!(single.points[0].fitted_or_forecast, 2.0);
+        assert_eq!(single.points[1].fitted_or_forecast, 2.0);
+    }
+
+    #[test]
     fn rolling_correlation_uses_calendar_years_not_last_observations() {
         let a = [
             observed(1900, 1.0),
