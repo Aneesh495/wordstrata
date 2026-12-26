@@ -221,11 +221,20 @@ pub fn double_exponential_smooth(
     let mut prev_year = obs[0].0;
 
     for (idx, &(year, val)) in obs.iter().enumerate() {
-        let dt = if idx == 0 {
-            1.0
-        } else {
-            (year - prev_year).max(1) as f64
-        };
+        if idx == 0 {
+            // The initial level and trend already come from this sample and
+            // the next observed sample; do not advance time and update twice.
+            points.push(HoltPoint {
+                year,
+                observed_ppm: Some(val),
+                level,
+                trend,
+                fitted_or_forecast: val,
+                is_forecast: false,
+            });
+            continue;
+        }
+        let dt = (year - prev_year).max(1) as f64;
         let pred = (level + dt * trend).max(0.0);
         if idx > 0 {
             let err = val - pred;
