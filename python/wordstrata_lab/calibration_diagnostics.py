@@ -138,3 +138,53 @@ def pit_uniformity_ks(y_true: Sequence[float], mu: Sequence[float], sigma: Seque
     pits = norm.cdf((yt - m) / s)
     stat, p_val = kstest(pits, "uniform")
     return {"pit_ks_stat": round(float(stat), 5), "pit_ks_p_value": float(p_val)}
+
+
+@dataclass(frozen=True)
+class BinaryReliabilityGroup:
+    forecast: float
+    observations: int
+    positive_count: int
+
+
+@dataclass(frozen=True)
+class BinaryReliabilityReport:
+    """Exact-value grouping; unlike coarse bins, no within-group spread."""
+
+    brier_score: float
+    reliability: float
+    resolution: float
+    uncertainty: float
+    groups: tuple[BinaryReliabilityGroup, ...]
+
+
+def binary_reliability_by_value(
+    forecasts: Sequence[float], observations: Sequence[int]
+) -> BinaryReliabilityReport:
+    """Offline binary-event score study with distinct forecast values retained.
+
+    This is an equal-weight mathematical diagnostic, not a fitted predictor.
+    Exact floating-point forecast equality defines each group: nearby values
+    are intentionally not rounded or bucketed. Empty/invalid inputs are errors.
+    """
+    p = np.asarray(forecasts, dtype=float)
+    y = np.asarray(observations, dtype=float)
+    if p.ndim != 1 or y.ndim != 1 or p.shape != y.shape or len(p) == 0:
+        raise ValueError("forecasts and observations must be equal nonempty vectors")
+    if not np.isfinite(p).all() or np.any((p < 0) | (p > 1)):
+        raise ValueError("forecasts must be finite probabilities")
+    if not np.isin(y, [0, 1]).all():
+        raise ValueError("observations must be binary")
+    values, inverse, counts = np.unique(p, return_inverse=True, return_counts=True)
+    positives = np.bincount(inverse, weights=y, minlength=len(values))
+    freq = positives / counts
+    weight = counts / len(p)
+    base = float(np.mean(y))
+    return BinaryReliabilityReport(
+        brier_score=float(np.mean((p-y)**2)),
+        reliability=float(np.sum(weight * (values-freq)**2)),
+        resolution=float(np.sum(weight * (freq-base)**2)),
+        uncertainty=base*(1-base),
+        groups=tuple(BinaryReliabilityGroup(float(v), int(k), int(n))
+                     for v, k, n in zip(values, counts, positives)),
+    )
