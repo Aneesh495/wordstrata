@@ -221,11 +221,20 @@ pub fn double_exponential_smooth(
     let mut prev_year = obs[0].0;
 
     for (idx, &(year, val)) in obs.iter().enumerate() {
-        let dt = if idx == 0 {
-            1.0
-        } else {
-            (year - prev_year).max(1) as f64
-        };
+        if idx == 0 {
+            // The initial level and trend already come from this sample and
+            // the next observed sample; do not advance time and update twice.
+            points.push(HoltPoint {
+                year,
+                observed_ppm: Some(val),
+                level,
+                trend,
+                fitted_or_forecast: val,
+                is_forecast: false,
+            });
+            continue;
+        }
+        let dt = (year - prev_year).max(1) as f64;
         let pred = (level + dt * trend).max(0.0);
         if idx > 0 {
             let err = val - pred;
@@ -354,6 +363,25 @@ mod tests {
                 doc_rate_ppm: None,
             },
         }
+    }
+
+    #[test]
+    fn holt_linear_fixture_starts_at_first_observation_and_preserves_exact_trend() {
+        let series = [observed(2000, 2.0), observed(2001, 5.0), observed(2004, 14.0)];
+        for (alpha, beta) in [(0.2, 0.3), (0.7, 0.5)] {
+            let out = double_exponential_smooth(&series, alpha, beta, 2);
+            assert_eq!(out.observed_count, 3);
+            assert_eq!(out.points[0].fitted_or_forecast, 2.0);
+            assert_eq!(out.points[0].level, 2.0);
+            assert!((out.rmse).abs() < 1e-12);
+            for (point, expected) in out.points.iter().zip([2.0, 5.0, 14.0, 17.0, 20.0]) {
+                assert!((point.fitted_or_forecast - expected).abs() < 1e-12);
+                assert!((point.trend - 3.0).abs() < 1e-12);
+            }
+        }
+        let single = double_exponential_smooth(&series[..1], 0.5, 0.5, 1);
+        assert_eq!(single.points[0].fitted_or_forecast, 2.0);
+        assert_eq!(single.points[1].fitted_or_forecast, 2.0);
     }
 
     #[test]
