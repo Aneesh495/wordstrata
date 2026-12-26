@@ -98,14 +98,14 @@ class SourceReleaseTest(unittest.TestCase):
                             "-o", str(tests)], cwd=unpacked, check=True, capture_output=True)
             native = subprocess.run([str(tests)], cwd=dest, check=True, capture_output=True, text=True)
             self.assertIn("ordinal_certificate_nine_rows_explicit_labelled_barrier", native.stdout)
-            rows = "0 0\\n0 1\\n1 1\\n2 2\\n"
+            rows = "0 0\n0 1\n1 1\n2 2\n"
             certificate = subprocess.run([str(binary), "make", "12"], cwd=dest, input=rows,
                                          check=True, capture_output=True, text=True).stdout
             proof = dest / "proof.txt"
             proof.write_text(certificate)
             verified = subprocess.run([str(binary), "verify", str(proof), "24"], cwd=dest,
                                       input=rows, check=True, capture_output=True, text=True)
-            self.assertEqual(verified.stdout, "VERIFIED\\n")
+            self.assertEqual(verified.stdout, "VERIFIED\n")
             self.assertIn("WORDSTRATA-ORDINAL 1", certificate)
             print("ORDINAL ISOLATED SOURCE: identical archive, relocated native suite and CLI passed")
 
