@@ -190,7 +190,9 @@ fn slice_median(vals: &[f64]) -> f64 {
     if clean.len() % 2 == 1 {
         clean[mid]
     } else {
-        0.5 * (clean[mid - 1] + clean[mid])
+        let lo = clean[mid - 1];
+        let hi = clean[mid];
+        if lo <= 0.0 && hi >= 0.0 { (lo + hi) * 0.5 } else { lo + (hi - lo) * 0.5 }
     }
 }
 
@@ -548,5 +550,22 @@ mod kolmogorov_survival_tests {
             let actual = kolmogorov_survival(x);
             assert!((actual - expected).abs() < 1e-12, "x={x}, actual={actual}");
         }
+    }
+}
+
+#[cfg(test)]
+mod extreme_median_tests {
+    use super::*;
+
+    #[test]
+    fn mann_whitney_medians_remain_finite_for_extreme_observations() {
+        let positive = [f64::MAX, f64::MAX];
+        let negative = [-f64::MAX, -f64::MAX];
+        let result = mann_whitney_u(&positive, &negative).unwrap();
+        assert_eq!(result.median_a, f64::MAX);
+        assert_eq!(result.median_b, -f64::MAX);
+        assert_eq!(slice_median(&[-f64::MAX, f64::MAX]), 0.0);
+        assert_eq!(slice_median(&[f64::from_bits(1), f64::from_bits(1)]), f64::from_bits(1));
+        assert_eq!(slice_median(&[1.0, 3.0]), 2.0);
     }
 }
