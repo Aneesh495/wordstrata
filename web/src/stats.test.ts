@@ -109,3 +109,12 @@ it("adjusts the mathematical Mann-Kendall variance for tied observations", () =>
   expect(computeSenTrend([3,3,3,3].map((v,i)=>makeObs(1900+i,v,"observed")))!.zScore).toBe(0);
   expect(computeSenTrend([2,2,1,1].map((v,i)=>makeObs(1900+i,v,"observed")))!.zScore).toBeCloseTo(-3/Math.sqrt(variance),3);
 });
+
+it("anchors the separate-median Sen intercept at the first year for even samples", () => {
+  for (const years of [[1900,1901,1902,1903],[1900,1902,1908,1920]]) {
+    const series = years.map(y => makeObs(y,10+2*(y-1900),"observed")).reverse();
+    expect(computeSenTrend(series)).toMatchObject({slopePpmPerDecade:20,interceptAtStart:10});
+  }
+  const falling = [1900,1901,1903,1908].map(y=>makeObs(y,30-2*(y-1900),"observed"));
+  expect(computeSenTrend(falling)).toMatchObject({slopePpmPerDecade:-20,interceptAtStart:30});
+});
