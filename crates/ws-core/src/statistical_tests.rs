@@ -273,6 +273,43 @@ pub fn mann_whitney_u(a: &[f64], b: &[f64]) -> Option<MannWhitneyResult> {
     })
 }
 
+// Evaluate the asymptotic Kolmogorov survival function. The alternating
+// series loses accuracy for small lambda; use its Jacobi theta transform
+// (a positive series for the CDF) where it converges rapidly.
+fn kolmogorov_survival(lambda: f64) -> f64 {
+    if lambda <= 0.04 {
+        // The CDF is far below one ulp of 1.0 at this scale.
+        return 1.0;
+    }
+    if lambda < 0.8 {
+        let mut sum = 0.0;
+        let exponent = -std::f64::consts::PI.powi(2) / (8.0 * lambda * lambda);
+        for k in 1..=100 {
+            let odd = (2 * k - 1) as f64;
+            let term = (exponent * odd * odd).exp();
+            sum += term;
+            if term <= sum * 1e-15 {
+                break;
+            }
+        }
+        return (1.0 - (2.0 * std::f64::consts::PI).sqrt() * sum / lambda).clamp(0.0, 1.0);
+    }
+    let mut sum = 0.0_f64;
+    for k in 1..=100 {
+        let kf = k as f64;
+        let term = (-2.0 * kf * kf * lambda * lambda).exp();
+        if k % 2 == 1 {
+            sum += term;
+        } else {
+            sum -= term;
+        }
+        if term <= sum.abs() * 1e-15 {
+            break;
+        }
+    }
+    (2.0 * sum).clamp(0.0, 1.0)
+}
+
 /// Two-sample Kolmogorov-Smirnov test comparing empirical CDFs of `a` and `b`.
 pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovSmirnovResult> {
     let mut sa: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
@@ -312,24 +349,7 @@ pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovS
 
     let en = ((na as f64) * (nb as f64) / ((na + nb) as f64)).sqrt();
     let lambda = (en + 0.12 + 0.11 / en) * max_d;
-    let p_value = if lambda <= 0.0 {
-        1.0
-    } else {
-        let mut sum = 0.0_f64;
-        for k in 1..=100 {
-            let kf = k as f64;
-            let term = (-2.0 * kf * kf * lambda * lambda).exp();
-            if k % 2 == 1 {
-                sum += term;
-            } else {
-                sum -= term;
-            }
-            if term < 1e-12 {
-                break;
-            }
-        }
-        (2.0 * sum).clamp(0.0, 1.0)
-    };
+    let p_value = kolmogorov_survival(lambda);
 
     Some(KolmogorovSmirnovResult {
         n_a: na,
@@ -498,4 +518,35 @@ pub fn kruskal_wallis_h(groups: &[&[f64]]) -> Option<KruskalWallisResult> {
         p_value,
         eta_squared,
     })
+}
+
+#[cfg(test)]
+mod kolmogorov_survival_tests {
+    use super::*;
+
+    #[test]
+    fn nearly_identical_interleaved_samples_retain_high_survival() {
+        for n in [1000usize, 10000, 20000] {
+            let a: Vec<_> = (0..n).map(|i| 2.0 * i as f64).collect();
+            let b: Vec<_> = a.iter().map(|x| x + 1.0).collect();
+            let result = kolmogorov_smirnov_two_sample(&a, &b).unwrap();
+            assert!((result.d_statistic - 1.0 / n as f64).abs() < 1e-12);
+            assert!(result.p_value > 1.0 - 1e-12, "n={n}, p={}", result.p_value);
+        }
+    }
+
+    #[test]
+    fn kolmogorov_survival_matches_independent_reference() {
+        // Independent scipy.stats.kstwobign.sf reference for the same
+        // asymptotic distribution, not a finite-sample p-value claim.
+        for (x, expected) in [
+            (0.4, 0.9971923267772983), (0.6, 0.8642827790506042),
+            (0.8, 0.5441424115741981), (0.82, 0.5119717052984973),
+            (1.0, 0.26999967167735456), (1.5, 0.022217962616525127),
+            (2.0, 0.0006709252557796953), (3.0, 3.045995948942526e-8),
+        ] {
+            let actual = kolmogorov_survival(x);
+            assert!((actual - expected).abs() < 1e-12, "x={x}, actual={actual}");
+        }
+    }
 }
