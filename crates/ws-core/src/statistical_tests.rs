@@ -621,3 +621,89 @@ mod finite_population_tests {
         assert!(finite_sample_sum_variance(&[0;65],3).is_none());
     }
 }
+
+
+/// Exhaustive finite completion of an exact integer power-sum prefix.
+/// The input supplies n-1 sums for n roots in [-radius, radius]. Each
+/// output contains the possible n-th sum and the attaining sorted multiset.
+/// An empty vector means no completion on the stated alphabet; None is an
+/// unsupported domain. This is an abstract statistic, not a corpus estimate.
+pub fn bounded_moment_completions(
+    n: usize,
+    radius: i32,
+    prefix: &[i64],
+) -> Option<Vec<(i64, Vec<i32>)>> {
+    if !(2..=6).contains(&n) || !(0..=9).contains(&radius) || prefix.len() != n - 1 {
+        return None;
+    }
+    struct Search<'a> {
+        n: usize,
+        radius: i32,
+        prefix: &'a [i64],
+        results: Vec<(i64, Vec<i32>)>,
+    }
+    impl Search<'_> {
+        fn visit(&mut self, lo: i32, roots: &mut Vec<i32>, moments: &mut [i64; 6]) {
+            if roots.len() == self.n {
+                if &moments[..self.n - 1] == self.prefix {
+                    self.results.push((moments[self.n - 1], roots.clone()));
+                }
+                return;
+            }
+            for v in lo..=self.radius {
+                let mut power = i64::from(v);
+                for m in &mut moments[..self.n] {
+                    *m += power;
+                    power *= i64::from(v);
+                }
+                roots.push(v);
+                self.visit(v, roots, moments);
+                roots.pop();
+                let mut power = i64::from(v);
+                for m in &mut moments[..self.n] {
+                    *m -= power;
+                    power *= i64::from(v);
+                }
+            }
+        }
+    }
+    let mut search = Search { n, radius, prefix, results: Vec::new() };
+    search.visit(-radius, &mut Vec::with_capacity(n), &mut [0; 6]);
+    search.results.sort();
+    Some(search.results)
+}
+
+#[cfg(test)]
+mod moment_completion_tests {
+    use super::*;
+
+    #[test]
+    fn completion_sets_match_independent_labeled_three_root_oracle() {
+        let mut groups = std::collections::BTreeMap::<Vec<i64>, std::collections::BTreeSet<(i64,Vec<i32>)>>::new();
+        for x in -2i32..=2 {
+            for y in -2i32..=2 {
+                for z in -2i32..=2 {
+                    let mut sample = vec![x,y,z];
+                    sample.sort();
+                    let sums: Vec<i64> = (1..=3).map(|k| sample.iter().map(|&v| i64::from(v).pow(k)).sum()).collect();
+                    groups.entry(sums[..2].to_vec()).or_default().insert((sums[2],sample));
+                }
+            }
+        }
+        for (prefix,expected) in groups {
+            assert_eq!(bounded_moment_completions(3,2,&prefix),Some(expected.into_iter().collect()));
+        }
+    }
+
+    #[test]
+    fn larger_alphabet_exposes_omitted_fifth_moment_ambiguity() {
+        let prefix = [0,220,0,13684];
+        assert_eq!(bounded_moment_completions(5,9,&prefix).unwrap(),vec![
+            (-12600,vec![-9,-5,-1,7,8]), (12600,vec![-8,-7,1,5,9])]);
+        assert_eq!(bounded_moment_completions(5,8,&prefix),Some(vec![]));
+        assert_eq!(bounded_moment_completions(3,0,&[0,0]),Some(vec![(0,vec![0,0,0])]));
+        assert!(bounded_moment_completions(7,9,&[0;6]).is_none());
+        assert!(bounded_moment_completions(3,10,&[0,0]).is_none());
+        assert!(bounded_moment_completions(3,2,&[0]).is_none());
+    }
+}
