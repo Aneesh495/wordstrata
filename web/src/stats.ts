@@ -101,7 +101,9 @@ export function computeSenTrend(series: AnnualObservation[]): SenTrendSummary | 
     if (sStat > 0) z = (sStat - 1) / Math.sqrt(varS);
     else if (sStat < 0) z = (sStat + 1) / Math.sqrt(varS);
   }
-  const medYear = pts[Math.floor(n / 2)].year;
+  // The separate-median intercept uses the same median convention for time
+  // and values. Choosing the upper middle year biases even-sized series.
+  const medYear = quantileSorted(pts.map((p) => p.year), 0.5);
   const medVal = quantileSorted([...pts.map((p) => p.ppm)].sort((a, b) => a - b), 0.5);
   const intercept = medVal - (slopeDec / 10.0) * (medYear - pts[0].year);
 
