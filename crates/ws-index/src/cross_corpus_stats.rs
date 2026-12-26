@@ -29,14 +29,16 @@ fn lins_ccc(x: &[f64], y: &[f64]) -> f64 {
         return 0.0;
     }
     let nf = n as f64;
-    let mx = x.iter().sum::<f64>() / nf;
-    let my = y.iter().sum::<f64>() / nf;
+    let ax = x[0];
+    let ay = y[0];
+    let mx = x.iter().map(|v| v - ax).sum::<f64>() / nf;
+    let my = y.iter().map(|v| v - ay).sum::<f64>() / nf;
     let mut vx = 0.0;
     let mut vy = 0.0;
     let mut cov = 0.0;
     for i in 0..n {
-        let dx = x[i] - mx;
-        let dy = y[i] - my;
+        let dx = (x[i] - ax) - mx;
+        let dy = (y[i] - ay) - my;
         vx += dx * dx;
         vy += dy * dy;
         cov += dx * dy;
@@ -44,7 +46,9 @@ fn lins_ccc(x: &[f64], y: &[f64]) -> f64 {
     vx /= nf;
     vy /= nf;
     cov /= nf;
-    let den = vx + vy + (mx - my) * (mx - my);
+    // Difference of anchored means: retain sub-ulp shifts in the absolute means.
+    let mean_gap = (ax - ay) + (mx - my);
+    let den = vx + vy + mean_gap * mean_gap;
     if den > 1e-12 {
         (2.0 * cov) / den
     } else {
@@ -58,14 +62,16 @@ fn pearson_r(x: &[f64], y: &[f64]) -> f64 {
         return 0.0;
     }
     let nf = n as f64;
-    let mx = x.iter().sum::<f64>() / nf;
-    let my = y.iter().sum::<f64>() / nf;
+    let ax = x[0];
+    let ay = y[0];
+    let mx = x.iter().map(|v| v - ax).sum::<f64>() / nf;
+    let my = y.iter().map(|v| v - ay).sum::<f64>() / nf;
     let mut num = 0.0;
     let mut sx = 0.0;
     let mut sy = 0.0;
     for i in 0..n {
-        let dx = x[i] - mx;
-        let dy = y[i] - my;
+        let dx = (x[i] - ax) - mx;
+        let dy = (y[i] - ay) - my;
         num += dx * dy;
         sx += dx * dx;
         sy += dy * dy;
@@ -192,5 +198,24 @@ pub fn compare_cross_corpus_series(
         jensen_shannon_bits: js_divergence_bits(&pa, &pb),
         median_log2_ppm_ratio: med_lr,
         mean_abs_ppm_diff: mad,
+    }
+}
+
+#[cfg(test)]
+mod shifted_agreement_tests {
+    use super::{lins_ccc, pearson_r};
+
+    #[test]
+    fn synthetic_agreement_is_invariant_under_common_representable_offset() {
+        let x = [0.0, 0.0, 1.0];
+        let y = [1.0, 1.0, 2.0];
+        for offset in [0.0, 2_f64.powi(40), 2_f64.powi(51)] {
+            let a = x.map(|v| v + offset);
+            let b = y.map(|v| v + offset);
+            // Exact variance 2/9 in each vector, covariance 2/9, mean gap 1.
+            assert!((lins_ccc(&a, &b) - 4.0 / 13.0).abs() < 1e-12);
+            assert!((pearson_r(&a, &b) - 1.0).abs() < 1e-12);
+            assert!((pearson_r(&a, &a.map(|v| -v)) + 1.0).abs() < 1e-12);
+        }
     }
 }
