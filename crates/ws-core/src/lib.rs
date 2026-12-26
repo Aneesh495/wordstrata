@@ -12,6 +12,7 @@ pub mod event_catalog;
 pub mod morphology;
 pub mod normalize;
 pub mod observability;
+pub mod ordinal_study;
 pub mod ocr_confusables;
 pub mod provenance;
 pub mod query_dsl;
