@@ -156,3 +156,75 @@ pub fn compute_decade_completeness(series: &[AnnualObservation]) -> BTreeMap<i16
         .map(|(d, n)| (d, (*obs.get(&d).unwrap_or(&0) as f64) / (n.max(1) as f64)))
         .collect()
 }
+
+/// Counts years by the number of input closed intervals covering them, inside
+/// a declared calendar window. Zero-depth gaps are explicit. Unlike summing
+/// interval lengths, repeated/overlapping intervals never inflate union years.
+/// All inputs must be valid closed intervals; ranges outside the window are clipped.
+pub fn year_coverage_depth(
+    window: YearInterval,
+    ranges: &[YearInterval],
+) -> Option<BTreeMap<usize, usize>> {
+    let valid = |r: YearInterval| {
+        r.start_year >= MIN_VALID_YEAR && r.end_year <= MAX_VALID_YEAR && r.start_year <= r.end_year
+    };
+    if !valid(window) || ranges.iter().any(|r| !valid(*r)) {
+        return None;
+    }
+    let begin = i32::from(window.start_year);
+    let end = i32::from(window.end_year) + 1;
+    let mut events: BTreeMap<i32, i64> = BTreeMap::from([(begin, 0), (end, 0)]);
+    for &r in ranges {
+        if let Some(clipped) = window.intersect(r) {
+            *events.entry(i32::from(clipped.start_year)).or_default() += 1;
+            *events.entry(i32::from(clipped.end_year) + 1).or_default() -= 1;
+        }
+    }
+    let mut hist = BTreeMap::new();
+    let mut prev = begin;
+    let mut depth = 0_i64;
+    for (at, delta) in events {
+        if at > prev {
+            *hist.entry(depth as usize).or_default() += (at - prev) as usize;
+        }
+        depth += delta;
+        prev = at;
+    }
+    Some(hist)
+}
+
+#[cfg(test)]
+mod coverage_depth_tests {
+    use super::*;
+
+    #[test]
+    fn synthetic_year_windows_match_direct_counting_and_conservation() {
+        let start = MIN_VALID_YEAR;
+        let window = YearInterval { start_year: start, end_year: start + 4 };
+        let ranges: Vec<_> = (0..5).flat_map(|a| {
+            (a..5).map(move |b| YearInterval { start_year: start + a, end_year: start + b })
+        }).collect();
+        for a in &ranges {
+            for b in &ranges {
+                for c in &ranges {
+                    let input = [*a, *b, *c];
+                    let mut expected = BTreeMap::new();
+                    for year in start..=start + 4 {
+                        let depth = input.iter().filter(|r| r.contains(year)).count();
+                        *expected.entry(depth).or_default() += 1_usize;
+                    }
+                    let got = year_coverage_depth(window, &input).unwrap();
+                    assert_eq!(got, expected);
+                    assert_eq!(got.iter().map(|(d,n)| d*n).sum::<usize>(),
+                               input.iter().map(|r| r.len_years()).sum::<usize>());
+                    assert_eq!(year_coverage_depth(window, &[input[2], input[0], input[1]]),
+                               Some(got));
+                }
+            }
+        }
+        assert_eq!(year_coverage_depth(window, &[]), Some(BTreeMap::from([(0,5)])));
+        assert_eq!(year_coverage_depth(window, &[YearInterval { start_year: start + 5, end_year: start + 6 }]),
+                   Some(BTreeMap::from([(0,5)])));
+        assert!(year_coverage_depth(window, &[YearInterval { start_year: start+1, end_year: start }]).is_none());
+    }
+}
