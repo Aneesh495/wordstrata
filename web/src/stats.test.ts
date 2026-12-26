@@ -98,3 +98,14 @@ it("retains observed extrema despite era averaging and honors measured zeros", (
   const unknown = summarizeByEra([censored], [{label:"unknown",start:1902,end:1902}])[0];
   expect(unknown).toMatchObject({peakPpm:null,peakYear:null,troughPpm:null,troughYear:null});
 });
+
+
+it("adjusts the mathematical Mann-Kendall variance for tied observations", () => {
+  const series = [1,1,2,2].map((v,i) => makeObs(1900+i,v,"observed"));
+  const result = computeSenTrend(series)!;
+  // Four increasing pairs; two size-two tie groups.
+  const variance = (4*3*13 - 2*2*1*9)/18;
+  expect(result.zScore).toBeCloseTo(3/Math.sqrt(variance),3);
+  expect(computeSenTrend([3,3,3,3].map((v,i)=>makeObs(1900+i,v,"observed")))!.zScore).toBe(0);
+  expect(computeSenTrend([2,2,1,1].map((v,i)=>makeObs(1900+i,v,"observed")))!.zScore).toBeCloseTo(-3/Math.sqrt(variance),3);
+});
