@@ -89,7 +89,13 @@ export function computeSenTrend(series: AnnualObservation[]): SenTrendSummary | 
 
   const sStat = concordant - discordant;
   const denomPairs = (n * (n - 1)) / 2;
-  const varS = (n * (n - 1) * (2 * n + 5)) / 18;
+  // Tied observed values contribute no ordering information. Correct the
+  // variance of S for each tie group under the usual distinct-time null.
+  const tieCounts = new Map<number, number>();
+  for (const row of pts) tieCounts.set(row.ppm, (tieCounts.get(row.ppm) ?? 0) + 1);
+  let tiedVariance = 0;
+  for (const count of tieCounts.values()) tiedVariance += count * (count - 1) * (2 * count + 5);
+  const varS = (n * (n - 1) * (2 * n + 5) - tiedVariance) / 18;
   let z = 0;
   if (varS > 0) {
     if (sStat > 0) z = (sStat - 1) / Math.sqrt(varS);
