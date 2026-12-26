@@ -10,7 +10,7 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-INCLUDE_DIRS = ["crates", "python", "web/src", "web/browser", "docs", "diagrams", "scripts", ".github"]
+INCLUDE_DIRS = ["crates", "studies/ordinal", "python", "web/src", "web/browser", "docs", "diagrams", "scripts", ".github"]
 INCLUDE_FILES = ["Cargo.toml", "Cargo.lock", "LICENSE", "Makefile", "README.md", "pyproject.toml", "CONTRIBUTING.md", "web/package.json", "web/package-lock.json", "web/tsconfig.json", "web/vite.config.ts", "web/index.html"]
 # Keep the small, already public receipts linked from BUILD_STATUS. Do not
 # archive the evidence directory wholesale: it can contain generated runs.
