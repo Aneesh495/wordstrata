@@ -293,3 +293,57 @@ mod composition_tests {
         assert!(compare_calendar_rate_mix(a, b, &[row, CalendarRateStratum { year: 2001, ..row }]).is_none());
     }
 }
+
+
+/// Recover a finite artificial membership histogram from counts of all
+/// intersections. Intersection[0] is the universe size. This is the upper
+/// Boolean-lattice inverse and does not read real corpus observations.
+/// A monotone intersection table alone need not describe a possible family.
+pub fn exact_membership_histogram(n: u8, intersections: &[u64]) -> Option<Vec<u64>> {
+    if n > 8 || intersections.len() != 1usize << n {
+        return None;
+    }
+    let size = intersections.len();
+    // At most 256 signed u64 terms; intermediate exact arithmetic fits i128.
+    let mut counts: Vec<i128> = intersections.iter().map(|&x| i128::from(x)).collect();
+    for bit in 0..n {
+        for mask in 0..size {
+            if mask & (1usize << bit) == 0 {
+                let upper = counts[mask | (1usize << bit)];
+                counts[mask] -= upper;
+            }
+        }
+    }
+    counts.into_iter().map(|count| u64::try_from(count).ok()).collect()
+}
+
+#[cfg(test)]
+mod membership_histogram_tests {
+    use super::exact_membership_histogram;
+
+    #[test]
+    fn literal_membership_families_roundtrip_and_monotonicity_is_insufficient() {
+        // Treat each of eight masks as a possible artificial membership class.
+        for pattern in 0..256usize {
+            let hist: Vec<u64> = (0..8)
+                .map(|mask| ((pattern >> mask) & 1) as u64)
+                .collect();
+            let intersections: Vec<u64> = (0..8)
+                .map(|wanted| {
+                    hist.iter().enumerate()
+                        .filter(|(actual, _)| *actual & wanted == wanted)
+                        .map(|(_, mass)| mass)
+                        .sum()
+                })
+                .collect();
+            assert_eq!(exact_membership_histogram(3, &intersections), Some(hist));
+        }
+        // Each pairwise intersection is monotone, yet the empty exact cell
+        // would have count 1-1-1+0=-1; thus no family realizes it.
+        assert_eq!(exact_membership_histogram(2, &[1, 1, 1, 0]), None);
+        assert_eq!(exact_membership_histogram(2, &[2, 1, 1, 0]), Some(vec![0, 1, 1, 0]));
+        assert_eq!(exact_membership_histogram(0, &[u64::MAX]), Some(vec![u64::MAX]));
+        assert_eq!(exact_membership_histogram(2, &[1, 0]), None);
+        assert_eq!(exact_membership_histogram(9, &[]), None);
+    }
+}
