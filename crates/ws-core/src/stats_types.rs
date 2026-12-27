@@ -24,6 +24,15 @@ impl OnlineMoments {
         if !x.is_finite() {
             return;
         }
+        // The first observation has exactly zero central moments. Avoid
+        // computing x*x*0, which is NaN for a finite extreme observation.
+        if self.n == 0 {
+            self.n = 1;
+            self.mean = x;
+            self.min_val = Some(x);
+            self.max_val = Some(x);
+            return;
+        }
         let n1 = self.n as f64;
         self.n += 1;
         let n = self.n as f64;
@@ -279,5 +288,30 @@ mod quantile_boundary_tests {
         assert_eq!(empirical_quantile(&[f64::MAX, f64::MAX], 0.5), Some(f64::MAX));
         assert_eq!(empirical_quantile(&[-f64::MAX, f64::MAX], 0.5), Some(0.0));
         assert_eq!(empirical_quantile(&[1.0, 2.0], f64::NAN), None);
+    }
+}
+
+
+#[cfg(test)]
+mod initial_moment_boundary_tests {
+    use super::OnlineMoments;
+
+    #[test]
+    fn finite_extreme_constant_samples_have_zero_central_moments() {
+        for value in [f64::MAX, -f64::MAX, 1e200, -1e200] {
+            let mut stats = OnlineMoments::new();
+            stats.push(value);
+            assert_eq!(stats.mean(), Some(value));
+            assert_eq!(stats.sample_variance(), None);
+            stats.push(value);
+            assert_eq!(stats.sample_variance(), Some(0.0));
+            assert_eq!(stats.sample_std_dev(), Some(0.0));
+            stats.push(value);
+            stats.push(value);
+            assert_eq!(stats.skewness(), None);
+            assert_eq!(stats.excess_kurtosis(), None);
+            assert_eq!(stats.min(), Some(value));
+            assert_eq!(stats.max(), Some(value));
+        }
     }
 }
