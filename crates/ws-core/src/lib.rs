@@ -10,6 +10,7 @@ pub mod corpus_algebra;
 pub mod error;
 pub mod event_catalog;
 pub mod morphology;
+pub mod inversion_study;
 pub mod normalize;
 pub mod observability;
 pub mod ordinal_study;
