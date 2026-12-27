@@ -71,6 +71,11 @@ pub fn ln_gamma(z: f64) -> f64 {
         9.984_369_578_019_572e-6,
         1.505_632_735_149_311_6e-7,
     ];
+    // For a positive small argument use Gamma(z+1)=z*Gamma(z).
+    // The reflection sine can round away part of PI*z in the subnormal range.
+    if z > 0.0 && z < 0.5 {
+        return ln_gamma(1.0 + z) - z.ln();
+    }
     if z < 0.5 {
         let sin_pi_z = (std::f64::consts::PI * z).sin();
         return std::f64::consts::PI.ln() - sin_pi_z.abs().ln() - ln_gamma(1.0 - z);
@@ -705,5 +710,26 @@ mod moment_completion_tests {
         assert!(bounded_moment_completions(7,9,&[0;6]).is_none());
         assert!(bounded_moment_completions(3,10,&[0,0]).is_none());
         assert!(bounded_moment_completions(3,2,&[0]).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod log_gamma_subnormal_tests {
+    use super::*;
+
+    #[test]
+    fn positive_log_gamma_remains_accurate_at_subnormal_arguments() {
+        // For these arguments Gamma(x)=1/x+O(1), so the difference
+        // from -ln(x) is far smaller than a binary64 result ulp.
+        for bits in 1..=64 {
+            let x = f64::from_bits(bits);
+            let actual = ln_gamma(x);
+            assert!(actual.is_finite());
+            assert!((actual + x.ln()).abs() < 2e-12, "bits={bits}, actual={actual}");
+        }
+        assert!((ln_gamma(0.25) - 1.288_022_524_698_077_4).abs() < 1e-12);
+        assert!((ln_gamma(0.5) - 0.572_364_942_924_700_1).abs() < 1e-12);
+        assert!(ln_gamma(1.0).abs() < 1e-12);
     }
 }
