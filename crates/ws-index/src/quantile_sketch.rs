@@ -21,6 +21,14 @@ pub struct StreamingTDigest {
 // Preserve finite convex combinations even when the endpoints have opposite signs.
 fn interpolate(a: f64, b: f64, fraction: f64) -> f64 {
     let t = fraction.clamp(0.0, 1.0);
+    // The span can lose the smaller endpoint before the fused multiply.
+    // Preserve exact knots and round the combined midpoint only once.
+    if t == 0.0 { return a; }
+    if t == 1.0 { return b; }
+    if t == 0.5 {
+        let sum = a + b;
+        return if sum.is_finite() { sum * 0.5 } else { a * 0.5 + b * 0.5 };
+    }
     let span = b - a;
     if span.is_finite() {
         // Fuse the increment and endpoint, including subnormal ties.
@@ -182,5 +190,22 @@ mod tests {
             }
         }
         assert_eq!(interpolate(1.0, 5.0, 0.25), 2.0);
+    }
+
+    #[test]
+    fn centroid_knots_and_signed_midpoints_preserve_represented_endpoints() {
+        let mut d = StreamingTDigest::new(100.0);
+        d.push(-1e16, 1.0);
+        d.push(1.0, 1.0);
+        assert_eq!(d.quantile(0.25), Some(-1e16));
+        assert_eq!(d.quantile(0.75), Some(1.0));
+        assert_eq!(interpolate(-1e16, 1.0, 1.0), 1.0);
+        assert_eq!(interpolate(1e16, 1.0, 1.0), 1.0);
+        assert_eq!(interpolate(-1e16, 1e16 + 2.0, 0.5), 1.0);
+        assert_eq!(interpolate(f64::MAX, f64::MAX, 0.5), f64::MAX);
+        let mut symmetric = StreamingTDigest::new(100.0);
+        symmetric.push(-1e16, 1.0);
+        symmetric.push(1e16 + 2.0, 1.0);
+        assert_eq!(symmetric.quantile(0.5), Some(1.0));
     }
 }
