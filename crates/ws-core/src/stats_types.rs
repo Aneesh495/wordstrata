@@ -93,6 +93,9 @@ impl OnlineMoments {
 
 /// Computes linear-interpolated empirical quantile `q` in `[0.0, 1.0]` without mutating caller slice.
 pub fn empirical_quantile(values: &[f64], q: f64) -> Option<f64> {
+    if q.is_nan() {
+        return None;
+    }
     let mut clean: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
     if clean.is_empty() {
         return None;
@@ -109,7 +112,25 @@ pub fn empirical_quantile(values: &[f64], q: f64) -> Option<f64> {
         Some(clean[lo])
     } else {
         let frac = pos - (lo as f64);
-        Some(clean[lo] * (1.0 - frac) + clean[hi] * frac)
+        let a = clean[lo];
+        let b = clean[hi];
+        if a == b {
+            return Some(a);
+        }
+        if frac == 0.5 {
+            let sum = a + b;
+            return Some(if sum.is_finite() {
+                sum / 2.0
+            } else {
+                a / 2.0 + b / 2.0
+            });
+        }
+        let delta = b - a;
+        Some(if delta.is_finite() {
+            delta.mul_add(frac, a)
+        } else {
+            a * (1.0 - frac) + b * frac
+        })
     }
 }
 
@@ -234,5 +255,29 @@ mod exact_shape_tests {
         assert!(exact_shape_moments(&[]).is_none());
         let extreme = vec![1_000_000;256];
         assert_eq!(exact_shape_moments(&extreme).unwrap().centered_fourth_numerator,0);
+    }
+}
+
+#[cfg(test)]
+mod quantile_boundary_tests {
+    use super::empirical_quantile;
+
+    #[test]
+    fn empirical_quantile_preserves_subnormal_midpoint_and_constant_samples() {
+        let u = f64::from_bits(1);
+        for a in -8..=8 {
+            for b in a..=8 {
+                let expected = ((f64::from(a + b) / 2.0).round_ties_even()) * u;
+                assert_eq!(
+                    empirical_quantile(&[f64::from(a) * u, f64::from(b) * u], 0.5),
+                    Some(expected)
+                );
+            }
+        }
+        assert_eq!(empirical_quantile(&[u, u], 0.3), Some(u));
+        assert_eq!(empirical_quantile(&[u, u], 0.5), Some(u));
+        assert_eq!(empirical_quantile(&[f64::MAX, f64::MAX], 0.5), Some(f64::MAX));
+        assert_eq!(empirical_quantile(&[-f64::MAX, f64::MAX], 0.5), Some(0.0));
+        assert_eq!(empirical_quantile(&[1.0, 2.0], f64::NAN), None);
     }
 }
