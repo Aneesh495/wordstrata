@@ -145,20 +145,31 @@ pub fn chi_square_sf(x: f64, df: usize) -> f64 {
     if x == f64::INFINITY {
         return 0.0;
     }
+    if x.is_nan() {
+        return f64::NAN;
+    }
     let a = 0.5 * (df as f64);
+    // Near the mean, the lower gamma series needs O(sqrt(a)) terms.
+    // A fixed 200-term truncation biases large-degree survival probabilities.
+    let max_iterations = (32.0 * a.sqrt() + 256.0).min(100_000.0) as usize;
     let half_x = 0.5 * x;
     if half_x < a + 1.0 {
         // Power series for lower regularized gamma P(a, x)
         let mut ap = a;
         let mut sum = 1.0 / a;
         let mut del = sum;
-        for _ in 0..200 {
+        let mut converged = false;
+        for _ in 0..max_iterations {
             ap += 1.0;
             del *= half_x / ap;
             sum += del;
             if del.abs() <= sum.abs() * 1e-13 {
+                converged = true;
                 break;
             }
+        }
+        if !converged {
+            return f64::NAN;
         }
         let log_pref = -half_x + a * half_x.ln() - ln_gamma(a);
         let p = (sum * log_pref.exp()).clamp(0.0, 1.0);
@@ -170,7 +181,8 @@ pub fn chi_square_sf(x: f64, df: usize) -> f64 {
         let mut c = 1.0 / tiny;
         let mut d = if b.abs() < tiny { 1.0 / tiny } else { 1.0 / b };
         let mut h = d;
-        for i in 1..=200 {
+        let mut converged = false;
+        for i in 1..=max_iterations {
             let an = -(i as f64) * ((i as f64) - a);
             b += 2.0;
             d = an * d + b;
@@ -185,8 +197,12 @@ pub fn chi_square_sf(x: f64, df: usize) -> f64 {
             let del = d * c;
             h *= del;
             if (del - 1.0).abs() <= 1e-13 {
+                converged = true;
                 break;
             }
+        }
+        if !converged {
+            return f64::NAN;
         }
         let log_pref = -half_x + a * half_x.ln() - ln_gamma(a);
         (log_pref.exp() * h).clamp(0.0, 1.0)
@@ -897,5 +913,54 @@ mod finite_overlap_profile_tests {
         );
         assert!(finite_overlap_profile(65, 0, 0).is_none());
         assert!(finite_overlap_profile(4, 5, 2).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod chi_square_convergence_tests {
+    use super::*;
+
+    // For even degrees the survival function is a finite Poisson lower
+    // tail. Normalize around its mode, independently of log-gamma.
+    fn poisson_lower_tail(shape: usize, lambda: f64) -> f64 {
+        let mode = lambda.floor() as usize;
+        let mut lower = if mode < shape { 1.0 } else { 0.0 };
+        let mut total = 1.0;
+        let mut term = 1.0;
+        for k in (1..=mode).rev() {
+            term *= k as f64 / lambda;
+            total += term;
+            if k - 1 < shape {
+                lower += term;
+            }
+        }
+        term = 1.0;
+        let mut k = mode;
+        loop {
+            k += 1;
+            term *= lambda / k as f64;
+            total += term;
+            if k < shape {
+                lower += term;
+            }
+            if term < total * 1e-16 {
+                break;
+            }
+        }
+        lower / total
+    }
+
+    #[test]
+    fn large_even_chi_square_tails_converge_near_the_mean() {
+        for df in [1_000usize, 10_000, 100_000] {
+            for offset in [-20.0, 0.0, 20.0, 200.0] {
+                let x = df as f64 + offset;
+                let expected = poisson_lower_tail(df / 2, x / 2.0);
+                let actual = chi_square_sf(x, df);
+                assert!((actual - expected).abs() < 2e-9,
+                    "df={df} x={x}: {actual} vs {expected}");
+            }
+        }
     }
 }
