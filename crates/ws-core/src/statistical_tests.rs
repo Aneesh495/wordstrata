@@ -791,3 +791,111 @@ mod distribution_endpoint_tests {
         assert!(chi_square_sf(f64::NAN, 2).is_nan());
     }
 }
+
+
+/// Exact finite annotation-overlap counts for sampling a fixed-size subset of
+/// abstract labels. Moments are unnormalized integer sums, not estimates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiniteOverlapProfile {
+    pub counts: Vec<u128>,
+    pub population: u128,
+    pub even: u128,
+    pub odd: u128,
+    pub first_moment: u128,
+    pub second_factorial_moment: u128,
+}
+
+pub fn finite_overlap_profile(
+    labels: usize,
+    marked: usize,
+    draws: usize,
+) -> Option<FiniteOverlapProfile> {
+    if labels > 64 || marked > labels || draws > labels {
+        return None;
+    }
+    fn choose(n: usize, k: usize) -> u128 {
+        if k > n {
+            return 0;
+        }
+        let k = k.min(n - k);
+        (1..=k).fold(1u128, |acc, j| acc * (n - k + j) as u128 / j as u128)
+    }
+    let counts: Vec<_> = (0..=draws)
+        .map(|k| choose(marked, k) * choose(labels - marked, draws - k))
+        .collect();
+    let population = counts.iter().sum();
+    let even = counts.iter().step_by(2).sum();
+    let odd = counts.iter().skip(1).step_by(2).sum();
+    let first_moment = counts
+        .iter()
+        .enumerate()
+        .map(|(k, &c)| k as u128 * c)
+        .sum();
+    let second_factorial_moment = counts
+        .iter()
+        .enumerate()
+        .map(|(k, &c)| k as u128 * k.saturating_sub(1) as u128 * c)
+        .sum();
+    Some(FiniteOverlapProfile {
+        counts,
+        population,
+        even,
+        odd,
+        first_moment,
+        second_factorial_moment,
+    })
+}
+
+#[cfg(test)]
+mod finite_overlap_profile_tests {
+    use super::*;
+
+    #[test]
+    fn exact_overlap_histograms_match_literal_subset_populations() {
+        let mut profiles = 0;
+        for n in 0usize..=8 {
+            for marked in 0..=n {
+                let fixed = (1usize << marked) - 1;
+                let mut expected = vec![vec![0u128; n + 1]; n + 1];
+                for mask in 0..(1usize << n) {
+                    let draws = mask.count_ones() as usize;
+                    let overlap = (mask & fixed).count_ones() as usize;
+                    expected[draws][overlap] += 1;
+                }
+                for draws in 0..=n {
+                    let actual = finite_overlap_profile(n, marked, draws).unwrap();
+                    assert_eq!(actual.counts, expected[draws][..=draws]);
+                    assert_eq!(actual.population, actual.even + actual.odd);
+                    assert_eq!(
+                        actual.first_moment,
+                        expected[draws]
+                            .iter()
+                            .enumerate()
+                            .map(|(k, c)| k as u128 * c)
+                            .sum::<u128>()
+                    );
+                    assert_eq!(
+                        actual.second_factorial_moment,
+                        expected[draws]
+                            .iter()
+                            .enumerate()
+                            .map(|(k, c)| k as u128 * k.saturating_sub(1) as u128 * c)
+                            .sum::<u128>()
+                    );
+                    profiles += 1;
+                }
+            }
+        }
+        assert_eq!(profiles, 285);
+        let hard = finite_overlap_profile(64, 32, 32).unwrap();
+        assert_eq!(hard.population, 1_832_624_140_942_590_534);
+        assert_eq!(hard.even - hard.odd, 601_080_390);
+        assert_eq!(hard.first_moment, 16 * hard.population);
+        assert_eq!(
+            hard.second_factorial_moment * 64 * 63,
+            hard.population * 32 * 31 * 32 * 31
+        );
+        assert!(finite_overlap_profile(65, 0, 0).is_none());
+        assert!(finite_overlap_profile(4, 5, 2).is_none());
+    }
+}
