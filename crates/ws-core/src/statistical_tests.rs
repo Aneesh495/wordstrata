@@ -60,6 +60,9 @@ pub struct KruskalWallisResult {
 
 /// Lanczos log-gamma approximation accurate to ~1e-13 for all positive reals.
 pub fn ln_gamma(z: f64) -> f64 {
+    if z == f64::INFINITY {
+        return f64::INFINITY;
+    }
     const COEFFS: [f64; 9] = [
         0.999_999_999_999_809_9,
         676.520_368_121_885_1,
@@ -106,6 +109,9 @@ fn ln_factorial(n: u64) -> f64 {
 
 /// Complementary error function `erfc(x)` using Chebyshev / Abramowitz-Stegun expansion.
 pub fn erfc_approx(x: f64) -> f64 {
+    if x == 0.0 {
+        return 1.0;
+    }
     let z = x.abs();
     let t = 1.0 / (1.0 + 0.5 * z);
     let poly = t
@@ -135,6 +141,9 @@ pub fn normal_two_sided_p(z: f64) -> f64 {
 pub fn chi_square_sf(x: f64, df: usize) -> f64 {
     if x <= 0.0 || df == 0 {
         return 1.0;
+    }
+    if x == f64::INFINITY {
+        return 0.0;
     }
     let a = 0.5 * (df as f64);
     let half_x = 0.5 * x;
@@ -759,5 +768,26 @@ mod subnormal_median_tests {
             }
         }
         assert_eq!(slice_median(&[f64::MAX, f64::MAX]), f64::MAX);
+    }
+}
+
+
+#[cfg(test)]
+mod distribution_endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn statistical_limits_are_exact_at_zero_and_positive_infinity() {
+        assert_eq!(ln_gamma(f64::INFINITY), f64::INFINITY);
+        assert_eq!(erfc_approx(0.0), 1.0);
+        assert_eq!(erfc_approx(-0.0), 1.0);
+        assert_eq!(erfc_approx(f64::INFINITY), 0.0);
+        assert_eq!(erfc_approx(f64::NEG_INFINITY), 2.0);
+        for df in [1, 2, 8, 100] {
+            assert_eq!(chi_square_sf(f64::INFINITY, df), 0.0);
+            assert_eq!(chi_square_sf(0.0, df), 1.0);
+        }
+        assert!((chi_square_sf(8.0, 2) - (-4.0f64).exp()).abs() < 1e-12);
+        assert!(chi_square_sf(f64::NAN, 2).is_nan());
     }
 }
