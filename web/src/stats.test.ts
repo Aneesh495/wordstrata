@@ -118,3 +118,14 @@ it("anchors the separate-median Sen intercept at the first year for even samples
   const falling = [1900,1901,1903,1908].map(y=>makeObs(y,30-2*(y-1900),"observed"));
   expect(computeSenTrend(falling)).toMatchObject({slopePpmPerDecade:-20,interceptAtStart:30});
 });
+
+
+it("lag-one correlation is invariant under represented offsets and scales", () => {
+  for (const scale of [1, 1e-200, 1e-8, 1e150]) {
+    expect(estimateLag1Autocorr([0,1,2,3,4,5].map((v,i) => makeObs(1900+i,v*scale,"observed")))).toBe(1);
+    expect(estimateLag1Autocorr([0,1,0,1,0,1].map((v,i) => makeObs(1900+i,v*scale,"observed")))).toBe(-1);
+    expect(estimateLag1Autocorr([1,1,1,1,1,1].map((v,i) => makeObs(1900+i,v*scale,"observed")))).toBe(0);
+  }
+  expect(estimateLag1Autocorr([0,2,4,6,8,10].map((v,i) => makeObs(1900+i,1e16+v,"observed")))).toBe(1);
+  expect(estimateLag1Autocorr([0,1,2,3,4,5].map((v,i) => makeObs(1900+2*i,v,"observed")))).toBeNull();
+});
