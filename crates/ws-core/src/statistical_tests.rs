@@ -707,3 +707,24 @@ mod moment_completion_tests {
         assert!(bounded_moment_completions(3,2,&[0]).is_none());
     }
 }
+
+
+#[cfg(test)]
+mod log_gamma_subnormal_tests {
+    use super::*;
+
+    #[test]
+    fn positive_log_gamma_remains_accurate_at_subnormal_arguments() {
+        // For these arguments Gamma(x)=1/x+O(1), so the difference
+        // from -ln(x) is far smaller than a binary64 result ulp.
+        for bits in 1..=64 {
+            let x = f64::from_bits(bits);
+            let actual = ln_gamma(x);
+            assert!(actual.is_finite());
+            assert!((actual + x.ln()).abs() < 2e-12, "bits={bits}, actual={actual}");
+        }
+        assert!((ln_gamma(0.25) - 1.288_022_524_698_077_4).abs() < 1e-12);
+        assert!((ln_gamma(0.5) - 0.572_364_942_924_700_1).abs() < 1e-12);
+        assert!(ln_gamma(1.0).abs() < 1e-12);
+    }
+}
