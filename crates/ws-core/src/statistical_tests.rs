@@ -71,6 +71,11 @@ pub fn ln_gamma(z: f64) -> f64 {
         9.984_369_578_019_572e-6,
         1.505_632_735_149_311_6e-7,
     ];
+    // For a positive small argument use Gamma(z+1)=z*Gamma(z).
+    // The reflection sine can round away part of PI*z in the subnormal range.
+    if z > 0.0 && z < 0.5 {
+        return ln_gamma(1.0 + z) - z.ln();
+    }
     if z < 0.5 {
         let sin_pi_z = (std::f64::consts::PI * z).sin();
         return std::f64::consts::PI.ln() - sin_pi_z.abs().ln() - ln_gamma(1.0 - z);
