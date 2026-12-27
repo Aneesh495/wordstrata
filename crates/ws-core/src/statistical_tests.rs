@@ -452,7 +452,11 @@ pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
 }
 
 /// Computes Spearman rank correlation and two-sided normal/t-like p-value on finite pairs.
+/// Inputs must have equal lengths; incomplete finite pairs are removed together.
 pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult> {
+    if x.len() != y.len() {
+        return None;
+    }
     let mut xs = Vec::new();
     let mut ys = Vec::new();
     for (&xv, &yv) in x.iter().zip(y.iter()) {
