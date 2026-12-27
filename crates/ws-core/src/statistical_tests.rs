@@ -452,7 +452,11 @@ pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
 }
 
 /// Computes Spearman rank correlation and two-sided normal/t-like p-value on finite pairs.
+/// Inputs must have equal lengths; incomplete finite pairs are removed together.
 pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult> {
+    if x.len() != y.len() {
+        return None;
+    }
     let mut xs = Vec::new();
     let mut ys = Vec::new();
     for (&xv, &yv) in x.iter().zip(y.iter()) {
@@ -962,5 +966,23 @@ mod chi_square_convergence_tests {
                     "df={df} x={x}: {actual} vs {expected}");
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod spearman_pairing_tests {
+    use super::*;
+
+    #[test]
+    fn spearman_rejects_unpaired_tails_but_retains_complete_finite_pairs() {
+        let x = [1.0, 2.0, 3.0, 4.0];
+        let y = [4.0, 3.0, 2.0];
+        assert!(spearman_rank_correlation(&x, &y).is_none());
+        assert!(spearman_rank_correlation(&y, &x).is_none());
+        let aligned = spearman_rank_correlation(&x, &[4.0, 3.0, f64::NAN, 1.0]).unwrap();
+        assert_eq!(aligned.n, 3);
+        assert_eq!(aligned.rho, -1.0);
+        assert!(spearman_rank_correlation(&x, &[4.0, f64::NAN, f64::NAN, 1.0]).is_none());
     }
 }
