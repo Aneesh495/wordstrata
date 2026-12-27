@@ -265,3 +265,160 @@ mod bounded_digit_tests {
         assert!(BoundedDigitFamily::new(&[9], 1).is_none());
     }
 }
+
+
+/// Exact lexicographic family of nonnegative balanced words with specified peaks.
+/// A peak is a +1 immediately followed by -1. The finite cap bounds both work
+/// and counts (at most 2^48 possible input words).
+pub struct DyckPeakFamily {
+    size: usize,
+    peaks: usize,
+    table: Vec<Vec<Vec<[u64; 2]>>>,
+}
+
+impl DyckPeakFamily {
+    pub fn new(size: usize, peaks: usize) -> Option<Self> {
+        if size > 24 || peaks > size {
+            return None;
+        }
+        let mut table = vec![vec![vec![[0; 2]; peaks + 1]; size + 1]; 2 * size + 1];
+        table[0][0][0] = [1, 1];
+        for rem in 1..=2 * size {
+            for balance in 0..=size {
+                for k in 0..=peaks {
+                    for last in 0..=1 {
+                        let down = if balance > 0 && k >= last {
+                            table[rem - 1][balance - 1][k - last][0]
+                        } else {
+                            0
+                        };
+                        let up = if balance < size {
+                            table[rem - 1][balance + 1][k][1]
+                        } else {
+                            0
+                        };
+                        table[rem][balance][k][last] = down + up;
+                    }
+                }
+            }
+        }
+        Some(Self { size, peaks, table })
+    }
+
+    pub fn count(&self) -> u64 {
+        self.table[2 * self.size][0][self.peaks][0]
+    }
+
+    fn branch(
+        &self,
+        rem: usize,
+        balance: usize,
+        peaks: usize,
+        last: usize,
+        step: i8,
+    ) -> Option<(usize, usize, usize, u64)> {
+        let (height, left, next) = match step {
+            -1 if balance > 0 => (balance - 1, peaks.checked_sub(last)?, 0),
+            1 if balance < self.size => (balance + 1, peaks, 1),
+            _ => return None,
+        };
+        Some((height, left, next, self.table[rem - 1][height][left][next]))
+    }
+
+    /// Lexicographic order uses -1 before +1.
+    pub fn unrank(&self, mut ordinal: u64) -> Option<Vec<i8>> {
+        if ordinal >= self.count() {
+            return None;
+        }
+        let (mut balance, mut peaks, mut last) = (0, self.peaks, 0);
+        let mut word = Vec::with_capacity(2 * self.size);
+        for rem in (1..=2 * self.size).rev() {
+            let mut chosen = None;
+            for step in [-1, 1] {
+                if let Some((h, k, next, mass)) = self.branch(rem, balance, peaks, last, step) {
+                    if ordinal < mass {
+                        chosen = Some((step, h, k, next));
+                        break;
+                    }
+                    ordinal -= mass;
+                }
+            }
+            let (step, h, k, next) = chosen?;
+            word.push(step);
+            (balance, peaks, last) = (h, k, next);
+        }
+        Some(word)
+    }
+
+    pub fn rank(&self, word: &[i8]) -> Option<u64> {
+        if word.len() != 2 * self.size {
+            return None;
+        }
+        let (mut balance, mut peaks, mut last) = (0, self.peaks, 0);
+        let mut ordinal = 0;
+        for (i, &step) in word.iter().enumerate() {
+            let rem = word.len() - i;
+            if step == 1 {
+                if let Some((_, _, _, mass)) = self.branch(rem, balance, peaks, last, -1) {
+                    ordinal += mass;
+                }
+            }
+            let (h, k, next, mass) = self.branch(rem, balance, peaks, last, step)?;
+            if mass == 0 {
+                return None;
+            }
+            (balance, peaks, last) = (h, k, next);
+        }
+        (balance == 0 && peaks == 0).then_some(ordinal)
+    }
+}
+
+#[cfg(test)]
+mod dyck_peak_tests {
+    use super::*;
+
+    fn literals(size: usize, up: usize, down: usize, word: &mut Vec<i8>, groups: &mut [Vec<Vec<i8>>]) {
+        if up == size && down == size {
+            let peaks = word.windows(2).filter(|w| w[0] == 1 && w[1] == -1).count();
+            groups[peaks].push(word.clone());
+            return;
+        }
+        if down < up {
+            word.push(-1);
+            literals(size, up, down + 1, word, groups);
+            word.pop();
+        }
+        if up < size {
+            word.push(1);
+            literals(size, up + 1, down, word, groups);
+            word.pop();
+        }
+    }
+
+    #[test]
+    fn dyck_peak_ordinals_match_626_literal_words() {
+        let mut checked = 0;
+        for size in 0..=7 {
+            let mut groups = vec![Vec::new(); size + 1];
+            literals(size, 0, 0, &mut Vec::new(), &mut groups);
+            for (peaks, group) in groups.iter().enumerate() {
+                let family = DyckPeakFamily::new(size, peaks).unwrap();
+                assert_eq!(family.count(), group.len() as u64);
+                for (i, word) in group.iter().enumerate() {
+                    assert_eq!(family.rank(word), Some(i as u64));
+                    assert_eq!(family.unrank(i as u64), Some(word.clone()));
+                    checked += 1;
+                }
+                assert_eq!(family.unrank(family.count()), None);
+            }
+        }
+        assert_eq!(checked, 626);
+        let hard = DyckPeakFamily::new(20, 10).unwrap();
+        assert_eq!(hard.count(), 1_551_580_888);
+        for rank in [0, 1, hard.count() / 2, hard.count() - 1] {
+            assert_eq!(hard.rank(&hard.unrank(rank).unwrap()), Some(rank));
+        }
+        assert_eq!(hard.rank(&[1; 40]), None);
+        assert!(DyckPeakFamily::new(25, 1).is_none());
+    }
+}
