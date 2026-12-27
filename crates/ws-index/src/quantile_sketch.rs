@@ -21,10 +21,12 @@ pub struct StreamingTDigest {
 // Preserve finite convex combinations even when the endpoints have opposite signs.
 fn interpolate(a: f64, b: f64, fraction: f64) -> f64 {
     let t = fraction.clamp(0.0, 1.0);
-    if a.is_sign_negative() != b.is_sign_negative() {
-        (1.0 - t) * a + t * b
+    let span = b - a;
+    if span.is_finite() {
+        // Fuse the increment and endpoint, including subnormal ties.
+        t.mul_add(span, a)
     } else {
-        a + t * (b - a)
+        (1.0 - t) * a + t * b
     }
 }
 
@@ -165,5 +167,20 @@ mod tests {
             assert_eq!(d.quantile(1.0), Some(1e308));
         }
         assert!(interpolate(1e308, 1.1e308, 0.5).is_finite());
+    }
+
+    #[test]
+    fn interpolation_rounds_subnormal_quarter_points_once() {
+        let u = f64::from_bits(1);
+        for a in -8..=8 {
+            for b in a..=8 {
+                for k in 1..8 {
+                    let exact_units = (a * (8 - k) + b * k) as f64 / 8.0;
+                    let expected = exact_units.round_ties_even() * u;
+                    assert_eq!(interpolate(a as f64 * u, b as f64 * u, k as f64 / 8.0), expected);
+                }
+            }
+        }
+        assert_eq!(interpolate(1.0, 5.0, 0.25), 2.0);
     }
 }
