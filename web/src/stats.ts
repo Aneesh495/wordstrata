@@ -221,20 +221,32 @@ export function estimateLag1Autocorr(series: AnnualObservation[]): number | null
   if (pairs.length < 5) return null;
   const xs = pairs.map((p) => p[0]);
   const ys = pairs.map((p) => p[1]);
-  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
-  const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  // Pearson correlation is scale-invariant. Normalize each translated
+  // series before centering and forming squared residuals; a fixed absolute
+  // denominator cutoff wrongly classifies small but varying series as flat.
+  const centered = (values: number[]): number[] => {
+    let shifted = values.map(value => value - values[0]);
+    if (shifted.some(value => !Number.isFinite(value))) {
+      const rawScale = values.reduce((scale, value) => Math.max(scale, Math.abs(value)), 0);
+      shifted = values.map(value => value / rawScale - values[0] / rawScale);
+    }
+    const scale = shifted.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    if (scale === 0) return shifted;
+    const normalized = shifted.map(value => value / scale);
+    const mean = normalized.reduce((sum, value) => sum + value, 0) / normalized.length;
+    return normalized.map(value => value - mean);
+  };
+  const a = centered(xs), b = centered(ys);
   let num = 0;
   let dx = 0;
   let dy = 0;
   for (let i = 0; i < pairs.length; i += 1) {
-    const ax = xs[i] - mx;
-    const ay = ys[i] - my;
-    num += ax * ay;
-    dx += ax * ax;
-    dy += ay * ay;
+    num += a[i] * b[i];
+    dx += a[i] * a[i];
+    dy += b[i] * b[i];
   }
-  const den = Math.sqrt(dx * dy);
-  return den > 1e-12 ? Number((num / den).toFixed(4)) : 0;
+  const den = Math.sqrt(dx) * Math.sqrt(dy);
+  return den > 0 ? Number(Math.max(-1, Math.min(1, num / den)).toFixed(4)) : 0;
 }
 
 export function totalQueryLatencyMicros(results: SeriesQueryResponse[]): number {
