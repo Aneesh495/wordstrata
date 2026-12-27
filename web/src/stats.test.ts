@@ -129,3 +129,13 @@ it("lag-one correlation is invariant under represented offsets and scales", () =
   expect(estimateLag1Autocorr([0,2,4,6,8,10].map((v,i) => makeObs(1900+i,1e16+v,"observed")))).toBe(1);
   expect(estimateLag1Autocorr([0,1,2,3,4,5].map((v,i) => makeObs(1900+2*i,v,"observed")))).toBeNull();
 });
+
+
+it("rejects ambiguous duplicate observed years for distinct-time diagnostics", () => {
+  const series = [0,1,2,3,4,5,6].map((v,i) => makeObs(1900+i,v,"observed"));
+  const ambiguous = [...series, makeObs(1902,100,"observed")];
+  expect(computeSenTrend(ambiguous)).toBeNull();
+  expect(estimateLag1Autocorr(ambiguous)).toBeNull();
+  expect(computeSenTrend([...series, makeObs(1902,null,"censored")])?.slopePpmPerDecade).toBe(10);
+  expect(estimateLag1Autocorr(series)).toBe(1);
+});

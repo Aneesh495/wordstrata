@@ -68,7 +68,8 @@ function quantileSorted(sorted: number[], q: number): number {
 export function computeSenTrend(series: AnnualObservation[]): SenTrendSummary | null {
   const pts = extractObservedPairs(series);
   const n = pts.length;
-  if (n < 4) return null;
+  // One observed value per year is required by the distinct-time null.
+  if (n < 4 || pts.some((p,i) => i > 0 && p.year === pts[i-1].year)) return null;
 
   const slopes: number[] = [];
   let concordant = 0;
@@ -211,7 +212,7 @@ export function summarizeByEra(
 
 export function estimateLag1Autocorr(series: AnnualObservation[]): number | null {
   const pts = extractObservedPairs(series);
-  if (pts.length < 6) return null;
+  if (pts.length < 6 || pts.some((p,i) => i > 0 && p.year === pts[i-1].year)) return null;
   const pairs: Array<[number, number]> = [];
   for (let i = 1; i < pts.length; i += 1) {
     if (pts[i].year === pts[i - 1].year + 1) {
