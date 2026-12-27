@@ -9,6 +9,7 @@ pub mod compression_bench;
 pub mod corpus_algebra;
 pub mod error;
 pub mod event_catalog;
+pub mod fixed_point_study;
 pub mod morphology;
 pub mod inversion_study;
 pub mod orbit_study;
