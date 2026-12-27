@@ -197,7 +197,9 @@ fn slice_median(vals: &[f64]) -> f64 {
     } else {
         let lo = clean[mid - 1];
         let hi = clean[mid];
-        if lo <= 0.0 && hi >= 0.0 { (lo + hi) * 0.5 } else { lo + (hi - lo) * 0.5 }
+        // Round the entire midpoint, not a separately rounded half-span.
+        let sum = lo + hi;
+        if sum.is_finite() { sum * 0.5 } else { lo * 0.5 + hi * 0.5 }
     }
 }
 
@@ -731,5 +733,31 @@ mod log_gamma_subnormal_tests {
         assert!((ln_gamma(0.25) - 1.288_022_524_698_077_4).abs() < 1e-12);
         assert!((ln_gamma(0.5) - 0.572_364_942_924_700_1).abs() < 1e-12);
         assert!(ln_gamma(1.0).abs() < 1e-12);
+    }
+}
+
+
+#[cfg(test)]
+mod subnormal_median_tests {
+    use super::*;
+
+    #[test]
+    fn median_rounds_complete_subnormal_midpoint_once() {
+        let unit = f64::from_bits(1);
+        for a in -8i32..=8 {
+            for b in a..=8 {
+                let sum = a + b;
+                let floor = sum.div_euclid(2);
+                let rounded = if sum.rem_euclid(2) == 0 || floor % 2 == 0 {
+                    floor
+                } else {
+                    floor + 1
+                };
+                let expected = f64::from(rounded) * unit;
+                let result = mann_whitney_u(&[f64::from(a) * unit, f64::from(b) * unit], &[0.0]).unwrap();
+                assert_eq!(result.median_a, expected);
+            }
+        }
+        assert_eq!(slice_median(&[f64::MAX, f64::MAX]), f64::MAX);
     }
 }
