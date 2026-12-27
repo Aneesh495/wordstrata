@@ -12,6 +12,7 @@ pub mod event_catalog;
 pub mod fixed_point_study;
 pub mod morphology;
 pub mod inversion_study;
+pub mod neighbor_study;
 pub mod orbit_study;
 pub mod normalize;
 pub mod observability;
