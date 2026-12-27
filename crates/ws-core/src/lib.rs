@@ -16,6 +16,7 @@ pub mod orbit_study;
 pub mod normalize;
 pub mod observability;
 pub mod ordinal_study;
+pub mod occupancy_study;
 pub mod period_study;
 pub mod prefix_study;
 pub mod ocr_confusables;
