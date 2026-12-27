@@ -964,3 +964,21 @@ mod chi_square_convergence_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod spearman_pairing_tests {
+    use super::*;
+
+    #[test]
+    fn spearman_rejects_unpaired_tails_but_retains_complete_finite_pairs() {
+        let x = [1.0, 2.0, 3.0, 4.0];
+        let y = [4.0, 3.0, 2.0];
+        assert!(spearman_rank_correlation(&x, &y).is_none());
+        assert!(spearman_rank_correlation(&y, &x).is_none());
+        let aligned = spearman_rank_correlation(&x, &[4.0, 3.0, f64::NAN, 1.0]).unwrap();
+        assert_eq!(aligned.n, 3);
+        assert_eq!(aligned.rho, -1.0);
+        assert!(spearman_rank_correlation(&x, &[4.0, f64::NAN, f64::NAN, 1.0]).is_none());
+    }
+}
