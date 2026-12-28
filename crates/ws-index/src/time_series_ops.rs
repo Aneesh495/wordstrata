@@ -49,7 +49,8 @@ pub struct DoubleExpResult {
     pub points: Vec<HoltPoint>,
 }
 
-/// Optimal single structural break selected by Schwarz BIC across `Observed` points.
+/// Single structural break selected by Schwarz BIC across `Observed` points.
+/// Numerically indistinguishable residual minima choose the earliest split.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PiecewiseBicBreak {
     pub break_year: i16,
@@ -383,6 +384,14 @@ pub fn piecewise_bic_breakpoint(
 
     let (_, _, sse_null) = prefix[n];
     let bic_null = n_f * (sse_null / n_f).ln() + 2.0 * n_f.ln();
+    // All splits have equal BIC complexity; compare residuals before the
+    // logarithm. Use a global minimum so a chain of adjacent near-ties
+    // cannot ratchet the threshold. Differences within this relative
+    // binary64 resolution are reported consistently at the earliest split,
+    // not interpreted as evidence for a later structural break.
+    let residual_at = |split: usize| (prefix[split].2 + suffix[split].2).max(1e-15);
+    let minimum = (m..=(n - m)).map(residual_at).fold(f64::INFINITY, f64::min);
+    let tolerance = 64.0 * f64::EPSILON;
     let mut best: Option<PiecewiseBicBreak> = None;
     for split in m..=(n - m) {
         let (sl_l, mean_l, sse_l) = prefix[split];
@@ -400,7 +409,12 @@ pub fn piecewise_bic_breakpoint(
             delta_bic: bic_null - bic_split,
             n_observed: n,
         };
-        if best.as_ref().map_or(true, |prev| candidate.bic_split < prev.bic_split) {
+        if minimum.is_finite() {
+            if sse_total.is_finite() && sse_total - minimum <= tolerance * minimum.max(sse_total) {
+                return Some(candidate);
+            }
+        } else if best.as_ref().map_or(true, |prev| candidate.bic_split < prev.bic_split) {
+            // Preserve the exceptional nonfinite-input fallback.
             best = Some(candidate);
         }
     }
@@ -531,5 +545,39 @@ mod tests {
                      series.len(), old_us, new_us).unwrap();
         }
         assert!(piecewise_bic_breakpoint(&[observed(1, 1.0)], usize::MAX).is_none());
+    }
+
+    #[test]
+    fn equal_bic_splits_choose_earliest_without_masking_resolved_perturbations() {
+        // Exact integer least-squares residuals: split 4 = 131/42,
+        // split 5 = 17/5, split 6 = 131/42. Years are sampled, not filled.
+        let values = [2.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        let build = |delta: f64| values.iter().enumerate().map(|(i, &v)|
+            observed(1600 + 7*i as i16, v + if i == 0 { delta } else { 0.0 })
+        ).collect::<Vec<_>>();
+        let tied = piecewise_bic_breakpoint(&build(0.0), 4).unwrap();
+        assert_eq!(tied.break_year, 1628, "numerically equal BIC splits choose the earliest");
+        assert_eq!(tied.n_observed, 10);
+        assert_eq!(piecewise_bic_breakpoint(&build(-0.001), 4).unwrap().break_year, 1642);
+        assert_eq!(piecewise_bic_breakpoint(&build(0.001), 4).unwrap().break_year, 1628);
+
+        // A full 400-year grid with ten measured years, and explicit censoring
+        // elsewhere, has the same observed evidence as its compact series.
+        let sparse: Vec<_> = (0..400).map(|i| {
+            let year = 1600 + i as i16;
+            if i % 40 == 0 { observed(year, values[i / 40]) }
+            else {
+                let mut row = observed(year, 0.0);
+                row.status = ObservationStatus::CensoredBelowThreshold {
+                    upper_bound_corpus_total: 40, upper_bound_ppm: Some(100.0),
+                };
+                row
+            }
+        }).collect();
+        let compact: Vec<_> = (0..10).map(|i| observed(1600 + 40*i as i16, values[i])).collect();
+        let result = piecewise_bic_breakpoint(&sparse, 4).unwrap();
+        assert_eq!(result, piecewise_bic_breakpoint(&compact, 4).unwrap());
+        assert_eq!(result.n_observed, 10);
+        assert_eq!(result.break_year, 1760);
     }
 }
