@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// Consolidated lexical diversity and concentration profile computed from token counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RegisterRichnessProfile {
+    /// Exact count when representable; saturates only this legacy output field.
     pub total_tokens_n: u64,
     pub unique_types_v: usize,
     pub hapax_legomena_v1: usize,
@@ -21,7 +22,7 @@ pub struct RegisterRichnessProfile {
 /// Computes standard non-linearly scaled lexical richness indicators from a map of `token -> count`.
 /// Uses Yule's K (1944) and Honore's R (1979) to remain invariant against moderate length drift.
 pub fn compute_register_richness(counts: &BTreeMap<String, u64>) -> RegisterRichnessProfile {
-    let mut n: u64 = 0;
+    let mut n: u128 = 0;
     let mut v: usize = 0;
     let mut freq_spectrum: BTreeMap<u64, u64> = BTreeMap::new();
 
@@ -29,7 +30,7 @@ pub fn compute_register_richness(counts: &BTreeMap<String, u64>) -> RegisterRich
         if c == 0 {
             continue;
         }
-        n = n.saturating_add(c);
+        n += u128::from(c);
         v += 1;
         *freq_spectrum.entry(c).or_insert(0) += 1;
     }
@@ -90,7 +91,7 @@ pub fn compute_register_richness(counts: &BTreeMap<String, u64>) -> RegisterRich
     }
 
     RegisterRichnessProfile {
-        total_tokens_n: n,
+        total_tokens_n: n.min(u128::from(u64::MAX)) as u64,
         unique_types_v: v,
         hapax_legomena_v1: v1,
         ttr,
@@ -120,4 +121,24 @@ pub fn hellinger_distance(dist_a: &[f64], dist_b: &[f64]) -> f64 {
         })
         .sum();
     (sq_sum * 0.5).sqrt().clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod large_register_tests {
+    use super::*;
+    #[test]
+    fn richness_normalizes_overflowing_total_without_corrupting_probabilities() {
+        let counts = BTreeMap::from([("a".into(), u64::MAX), ("b".into(), u64::MAX)]);
+        let got=compute_register_richness(&counts);
+        assert_eq!(got.total_tokens_n,u64::MAX);
+        assert_eq!(got.shannon_entropy_bits,1.0);
+        assert!((got.simpson_d-0.5).abs()<1e-12);
+        assert!((got.yule_k-5000.0).abs()<1e-9);
+        let singleton=compute_register_richness(&BTreeMap::from([("a".into(),u64::MAX)]));
+        assert_eq!(singleton.shannon_entropy_bits,0.0);
+        assert_eq!(singleton.simpson_d,1.0);
+        let ordinary=compute_register_richness(&BTreeMap::from([("a".into(),2),("b".into(),2)]));
+        assert_eq!(ordinary.shannon_entropy_bits,1.0);
+        assert!((ordinary.simpson_d-1.0/3.0).abs()<1e-12);
+    }
 }
