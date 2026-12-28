@@ -301,46 +301,106 @@ fn ols_segment(seg: &[(i16, f64)]) -> (f64, f64, f64) {
     (slope, my, sse.max(1e-15))
 }
 
-/// Evaluates all candidate single breakpoints and picks the split minimizing Gaussian BIC.
+/// Sufficient state for adding a point to an ordinary least-squares line.
+/// The residual update uses the one-observation innovation, not subtraction
+/// of two potentially nearly equal sums of squares.
+#[derive(Default)]
+struct SegmentMoments {
+    n: usize,
+    origin_y: f64,
+    mean_x: f64,
+    mean_y_delta: f64,
+    xx: f64,
+    xy: f64,
+    residual: f64,
+}
+
+impl SegmentMoments {
+    fn push(&mut self, (year, value): (i16, f64)) {
+        let x = f64::from(year);
+        if self.n == 0 {
+            self.n = 1;
+            self.origin_y = value;
+            self.mean_x = x;
+            return;
+        }
+        let n = self.n as f64;
+        let dx = x - self.mean_x;
+        let dy = (value - self.origin_y) - self.mean_y_delta;
+        let fraction = n / (n + 1.0);
+        if self.xx > 0.0 {
+            let innovation = dy - (self.xy / self.xx) * dx;
+            self.residual += innovation * innovation / (1.0 + 1.0 / n + dx * dx / self.xx);
+        } else if dx == 0.0 {
+            // All years still identical: the line is a constant mean.
+            self.residual += fraction * dy * dy;
+        }
+        // If the first distinct year arrives, the existing constant group
+        // retains its residual and the new point can be fitted exactly.
+        self.xx += fraction * dx * dx;
+        self.xy += fraction * dx * dy;
+        self.mean_x += dx / (n + 1.0);
+        self.mean_y_delta += dy / (n + 1.0);
+        self.n += 1;
+    }
+
+    fn fit(&self, reference: &[(i16, f64)]) -> (f64, f64, f64) {
+        let slope = if self.xx > 1e-12 { self.xy / self.xx } else { 0.0 };
+        let mean = self.origin_y + self.mean_y_delta;
+        if !slope.is_finite() || !mean.is_finite() || !self.residual.is_finite() {
+            // Preserve the previous direct calculation for exceptional inputs.
+            return ols_segment(reference);
+        }
+        (slope, mean, self.residual.max(1e-15))
+    }
+}
+
+/// Evaluates all candidate single breakpoints with one prefix and one suffix
+/// regression pass. For ordinary finite data, time and storage are O(n).
 pub fn piecewise_bic_breakpoint(
     series: &[AnnualObservation],
     min_segment: usize,
 ) -> Option<PiecewiseBicBreak> {
     let obs = extract_observed(series);
     let m = min_segment.max(4);
-    if obs.len() < 2 * m {
+    if m > obs.len() / 2 {
         return None;
     }
-    let n_f = obs.len() as f64;
-    let (_, _, sse_null) = ols_segment(&obs);
-    let bic_null = n_f * (sse_null / n_f).ln() + 2.0 * n_f.ln();
+    let n = obs.len();
+    let n_f = n as f64;
+    let mut prefix = vec![(0.0, 0.0, 0.0); n + 1];
+    let mut suffix = prefix.clone();
+    let mut moments = SegmentMoments::default();
+    for (i, &point) in obs.iter().enumerate() {
+        moments.push(point);
+        prefix[i + 1] = moments.fit(&obs[..=i]);
+    }
+    moments = SegmentMoments::default();
+    for (i, &point) in obs.iter().enumerate().rev() {
+        moments.push(point);
+        suffix[i] = moments.fit(&obs[i..]);
+    }
 
+    let (_, _, sse_null) = prefix[n];
+    let bic_null = n_f * (sse_null / n_f).ln() + 2.0 * n_f.ln();
     let mut best: Option<PiecewiseBicBreak> = None;
-    for split in m..=(obs.len() - m) {
-        let left = &obs[..split];
-        let right = &obs[split..];
-        let (sl_l, mean_l, sse_l) = ols_segment(left);
-        let (sl_r, mean_r, sse_r) = ols_segment(right);
+    for split in m..=(n - m) {
+        let (sl_l, mean_l, sse_l) = prefix[split];
+        let (sl_r, mean_r, sse_r) = suffix[split];
         let sse_total = (sse_l + sse_r).max(1e-15);
-        // 4 parameters (two slopes, two intercepts) + break location penalty (~log n)
         let bic_split = n_f * (sse_total / n_f).ln() + 5.0 * n_f.ln();
-        let delta_bic = bic_null - bic_split;
         let candidate = PiecewiseBicBreak {
-            break_year: right[0].0,
+            break_year: obs[split].0,
             pre_slope_ppm_per_year: sl_l,
             post_slope_ppm_per_year: sl_r,
             pre_mean_ppm: mean_l,
             post_mean_ppm: mean_r,
             bic_null,
             bic_split,
-            delta_bic,
-            n_observed: obs.len(),
+            delta_bic: bic_null - bic_split,
+            n_observed: n,
         };
-        let replace = match &best {
-            None => true,
-            Some(prev) => candidate.bic_split < prev.bic_split,
-        };
-        if replace {
+        if best.as_ref().map_or(true, |prev| candidate.bic_split < prev.bic_split) {
             best = Some(candidate);
         }
     }
@@ -400,5 +460,76 @@ mod tests {
         assert_eq!((out[0].start_year, out[0].end_year), (1908, 1911));
         assert_eq!(out[0].observed_pairs, 4);
         assert!((out[0].pearson_r - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn recursive_ols_matches_literal_integer_residuals_in_both_directions() {
+        fn exact(segment: &[(i16, f64)]) -> f64 {
+            let n = segment.len() as i128;
+            let (mut sx, mut sy, mut xx, mut yy, mut xy) = (0i128, 0i128, 0i128, 0i128, 0i128);
+            for &(year, value) in segment {
+                let x = i128::from(year);
+                let y = value as i128 - 1_000_000_000_000;
+                sx += x; sy += y; xx += x*x; yy += y*y; xy += x*y;
+            }
+            let cxx = n * xx - sx*sx;
+            let cyy = n * yy - sy*sy;
+            let cxy = n * xy - sx*sy;
+            if cxx == 0 { (cyy as f64 / n as f64).max(1e-15) }
+            else { ((cyy*cxx-cxy*cxy) as f64 / (n*cxx) as f64).max(1e-15) }
+        }
+        for code in 0..4usize.pow(6) {
+            let mut data = (0..6).map(|i| {
+                (1500 + (i*i/2) as i16, 1e12 + ((code >> (2*i)) & 3) as f64)
+            }).collect::<Vec<_>>();
+            for _ in 0..2 {
+                let mut acc = SegmentMoments::default();
+                for i in 0..data.len() {
+                    acc.push(data[i]);
+                    let sse = acc.fit(&data[..=i]).2;
+                    assert!((sse - exact(&data[..=i])).abs() < 1e-11);
+                }
+                data.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn native_breakpoint_matches_literal_refits_and_reports_scaling() {
+        use std::io::Write;
+        use std::time::Instant;
+        fn literal(series: &[AnnualObservation], min: usize) -> (i16, f64) {
+            let observations = extract_observed(series);
+            let n = observations.len() as f64;
+            let mut winner = (0, f64::INFINITY);
+            for split in min..=observations.len()-min {
+                let a = ols_segment(&observations[..split]).2;
+                let b = ols_segment(&observations[split..]).2;
+                let bic = n * ((a+b).max(1e-15)/n).ln() + 5.0*n.ln();
+                if bic < winner.1 { winner = (observations[split].0, bic); }
+            }
+            winner
+        }
+        for size in [64, 256, 4096] {
+            let series: Vec<_> = (0..size)
+                .filter(|i| i % 13 != 0)
+                .map(|i| {
+                    let v = if i < size/2 { 2.0 + 0.25*i as f64 }
+                        else { 10.0 + 0.75*i as f64 };
+                    observed(1500 + i as i16, v + ((i*17)%11) as f64 / 13.0)
+                }).collect();
+            let t = Instant::now();
+            let reference = literal(&series, 4);
+            let old_us = t.elapsed().as_micros();
+            let t = Instant::now();
+            let result = piecewise_bic_breakpoint(&series, 4).unwrap();
+            let new_us = t.elapsed().as_micros();
+            assert_eq!(result.break_year, reference.0);
+            assert!((result.bic_split - reference.1).abs() < 1e-7 * (1.0 + reference.1.abs()));
+            assert_eq!(result.n_observed, series.len());
+            writeln!(std::io::stderr(), "native-bic points={} literal-us={} recursive-us={}",
+                     series.len(), old_us, new_us).unwrap();
+        }
+        assert!(piecewise_bic_breakpoint(&[observed(1, 1.0)], usize::MAX).is_none());
     }
 }
