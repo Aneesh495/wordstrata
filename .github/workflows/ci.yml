@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 -m pip install -e ".[dev]"
           pytest python/tests
+          pytest python/tests/test_bootstrap_index_contract.py -v -s
       - name: Web build and test
         run: |
           cd web && npm ci && npm run build && npm test
