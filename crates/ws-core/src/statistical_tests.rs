@@ -1192,3 +1192,23 @@ mod grouped_rank_projection_tests {
         writeln!(std::io::stdout(),"Kruskal 9x4096 full workload literal {:.3}ms tagged {:.3}ms; exact equality",literal[2],shared[2]).unwrap();
     }
 }
+
+#[cfg(test)]
+mod fisher_large_margin_regression {
+    use super::*;
+
+    #[test]
+    fn fisher_rare_singleton_support_preserves_probability_and_wide_margins() {
+        // Exactly one member of column two exists; with two first-row
+        // positions the probability it lies there is 2/(n+2).
+        for n in [(1_u64 << 53), (1_u64 << 60), u64::MAX] {
+            let expected = 2.0 / (n as f64 + 2.0);
+            let result = fisher_exact_2x2(1, 1, n, 0);
+            assert!((result.p_value / expected - 1.0).abs() < 2e-13,
+                    "n={n}, p={}, expected={expected}",result.p_value);
+            let swapped = fisher_exact_2x2(n, 0, 1, 1);
+            assert!((swapped.p_value / expected - 1.0).abs() < 2e-13);
+        }
+        assert_eq!(fisher_exact_2x2(u64::MAX,0,0,0).p_value,1.0);
+    }
+}
