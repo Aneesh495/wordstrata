@@ -56,3 +56,28 @@ def test_law_of_conformity_dispersion_and_walk_forward() -> None:
     y = np.cumsum(np.full(len(years), 0.05) + np.sin(np.arange(len(years)) * 0.2) * 0.04)
     scores = run_walk_forward_benchmark(years, y.tolist(), [True] * len(years), min_train_len=20)
     assert len(scores) == 4
+
+
+def test_hurdle_poisson_tiny_positive_rate_likelihood(monkeypatch):
+    import math
+    from types import SimpleNamespace
+    from wordstrata_lab import models_sparse
+
+    objectives = []
+
+    def evaluate_at_fixed_parameters(fun, x0, **kwargs):
+        value = fun(np.asarray(x0, dtype=float))
+        objectives.append(value)
+        return SimpleNamespace(x=np.asarray(x0, dtype=float), fun=value, success=True)
+
+    monkeypatch.setattr(models_sparse, "minimize", evaluate_at_fixed_parameters)
+    for eta in (-18.0, -12.0, -10.0):
+        models_sparse.fit_hurdle_poisson_offset(
+            np.arange(6), np.ones(6), np.full(6, eta), np.ones(6, dtype=bool)
+        )
+        lam = math.exp(eta)
+        # P(Y=1 | Y>0) = lambda/expm1(lambda).
+        # Integrate the positive Taylor series for exp(lambda*t) over t in [0,1].
+        tail = sum(lam**k / math.factorial(k + 1) for k in range(1, 9))
+        expected = 6 * math.log1p(tail)
+        assert abs(objectives[-1] / expected - 1.0) < 1e-8
