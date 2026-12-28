@@ -64,7 +64,9 @@ def moving_block_bootstrap_indices(n: int, block_len: int, rng: np.random.Genera
     n_blocks = int(np.ceil(n / float(L)))
     max_start = max(1, n - L + 1)
     starts = rng.integers(0, max_start, size=n_blocks)
-    seq = np.concatenate([np.arange(s, s + L, dtype=int) for s in starts])
+    # Preserve each sampled start and circular-free contiguous block order;
+    # broadcasting eliminates one temporary ndarray per sampled block.
+    seq = (starts[:, None] + np.arange(L, dtype=int)[None, :]).reshape(-1)
     return seq[:n]
 
 
