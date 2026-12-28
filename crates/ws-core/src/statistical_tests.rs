@@ -546,50 +546,49 @@ pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult>
 
 /// Multi-group Kruskal-Wallis H test across k >= 2 groups with exact tie adjustment.
 pub fn kruskal_wallis_h(groups: &[&[f64]]) -> Option<KruskalWallisResult> {
-    let mut clean_groups: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
-    for g in groups {
-        let filtered: Vec<f64> = g.iter().copied().filter(|v| v.is_finite()).collect();
-        if filtered.is_empty() {
-            return None;
-        }
-        clean_groups.push(filtered);
-    }
-    if clean_groups.len() < 2 {
+    // Sort one tagged observation population. Equal-rank runs contribute
+    // directly to group sums without materializing per-row rank vectors,
+    // copied group samples and a separate permutation array.
+    if groups.len() < 2 {
         return None;
     }
-    let total_n: usize = clean_groups.iter().map(|g| g.len()).sum();
-    if total_n <= clean_groups.len() {
-        return None;
+    let mut sizes = Vec::with_capacity(groups.len());
+    let mut tagged = Vec::new();
+    for (group, values) in groups.iter().enumerate() {
+        let start = tagged.len();
+        tagged.extend(values.iter().copied().filter(|v| v.is_finite()).map(|v| (v, group)));
+        let count = tagged.len() - start;
+        if count == 0 { return None; }
+        sizes.push(count);
     }
-    let mut combined = Vec::with_capacity(total_n);
-    for g in &clean_groups {
-        combined.extend_from_slice(g);
+    let total_n = tagged.len();
+    if total_n <= sizes.len() { return None; }
+    tagged.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
+    let mut rank_sums=vec![0.0_f64; sizes.len()];
+    let mut tie_sum=0.0_f64;
+    let mut i=0;
+    while i<total_n {
+        let mut j=i+1;
+        while j<total_n && tagged[j].0==tagged[i].0 { j+=1; }
+        let count=(j-i) as f64;
+        if j-i>1 { tie_sum+=count*count*count-count; }
+        let avg_rank=0.5*((i+1) as f64+j as f64);
+        for &(_,group) in &tagged[i..j] { rank_sums[group]+=avg_rank; }
+        i=j;
     }
-    let (ranks, tie_sum) = average_ranks_with_ties(&combined);
-    let n_f = total_n as f64;
-    let mut sum_sq_over_ni = 0.0_f64;
-    let mut cursor = 0usize;
-    for g in &clean_groups {
-        let r_sum: f64 = ranks[cursor..cursor + g.len()].iter().sum();
-        sum_sq_over_ni += (r_sum * r_sum) / (g.len() as f64);
-        cursor += g.len();
+    let n_f=total_n as f64;
+    let mut sum_sq_over_ni=0.0_f64;
+    for (&r_sum,&size) in rank_sums.iter().zip(&sizes) {
+        sum_sq_over_ni += (r_sum*r_sum)/(size as f64);
     }
-    let raw_h = (12.0 / (n_f * (n_f + 1.0))) * sum_sq_over_ni - 3.0 * (n_f + 1.0);
-    let denom = 1.0 - tie_sum / (n_f.powi(3) - n_f);
-    let tie_correction = if denom > 1e-12 { denom } else { 1.0 };
-    let h_stat = (raw_h / tie_correction).max(0.0);
-    let df = clean_groups.len() - 1;
-    let p_value = chi_square_sf(h_stat, df);
-    let eta_squared = ((h_stat - df as f64) / (n_f - clean_groups.len() as f64)).clamp(0.0, 1.0);
-    Some(KruskalWallisResult {
-        k_groups: clean_groups.len(),
-        total_n,
-        df,
-        h_stat,
-        tie_correction,
-        p_value,
-        eta_squared,
-    })
+    let raw_h=(12.0/(n_f*(n_f+1.0)))*sum_sq_over_ni-3.0*(n_f+1.0);
+    let denom=1.0-tie_sum/(n_f.powi(3)-n_f);
+    let tie_correction=if denom>1e-12 {denom} else {1.0};
+    let h_stat=(raw_h/tie_correction).max(0.0);
+    let df=sizes.len()-1;
+    let p_value=chi_square_sf(h_stat,df);
+    let eta_squared=((h_stat-df as f64)/(n_f-sizes.len() as f64)).clamp(0.0,1.0);
+    Some(KruskalWallisResult {k_groups:sizes.len(),total_n,df,h_stat,tie_correction,p_value,eta_squared})
 }
 
 #[cfg(test)]
@@ -1099,5 +1098,97 @@ mod merged_rank_tests {
         old.sort_unstable();
         new.sort_unstable();
         println!("Mann-Whitney 56000 observations, identical rank/tie/median tuple: {:?} -> {:?}", old[2], new[2]);
+    }
+}
+
+#[cfg(test)]
+mod grouped_rank_projection_tests {
+    use super::*;
+    use std::time::Instant;
+    use std::io::Write;
+    fn literal_kruskal_wallis(groups: &[&[f64]]) -> Option<KruskalWallisResult> {
+        let mut clean_groups: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
+        for g in groups {
+            let filtered: Vec<f64> = g.iter().copied().filter(|v| v.is_finite()).collect();
+            if filtered.is_empty() {
+                return None;
+            }
+            clean_groups.push(filtered);
+        }
+        if clean_groups.len() < 2 {
+            return None;
+        }
+        let total_n: usize = clean_groups.iter().map(|g| g.len()).sum();
+        if total_n <= clean_groups.len() {
+            return None;
+        }
+        let mut combined = Vec::with_capacity(total_n);
+        for g in &clean_groups {
+            combined.extend_from_slice(g);
+        }
+        let (ranks, tie_sum) = average_ranks_with_ties(&combined);
+        let n_f = total_n as f64;
+        let mut sum_sq_over_ni = 0.0_f64;
+        let mut cursor = 0usize;
+        for g in &clean_groups {
+            let r_sum: f64 = ranks[cursor..cursor + g.len()].iter().sum();
+            sum_sq_over_ni += (r_sum * r_sum) / (g.len() as f64);
+            cursor += g.len();
+        }
+        let raw_h = (12.0 / (n_f * (n_f + 1.0))) * sum_sq_over_ni - 3.0 * (n_f + 1.0);
+        let denom = 1.0 - tie_sum / (n_f.powi(3) - n_f);
+        let tie_correction = if denom > 1e-12 { denom } else { 1.0 };
+        let h_stat = (raw_h / tie_correction).max(0.0);
+        let df = clean_groups.len() - 1;
+        let p_value = chi_square_sf(h_stat, df);
+        let eta_squared = ((h_stat - df as f64) / (n_f - clean_groups.len() as f64)).clamp(0.0, 1.0);
+        Some(KruskalWallisResult {
+            k_groups: clean_groups.len(),
+            total_n,
+            df,
+            h_stat,
+            tie_correction,
+            p_value,
+            eta_squared,
+        })
+    }
+    
+
+    #[test]
+    fn tagged_group_rank_projection_matches_literal_full_ranks() {
+        let values=[-0.0,0.0,-2.0,1.0,2.0,f64::NAN,f64::INFINITY];
+        let mut seed=0x143526u32;
+        for k in 2..=8 {
+            for n in 1..=16 {
+                for _ in 0..12 {
+                    let groups:Vec<Vec<f64>>=(0..k).map(|_|(0..n).map(|_|{
+                        seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        values[(seed as usize)%values.len()]
+                    }).collect()).collect();
+                    let refs:Vec<_>=groups.iter().map(Vec::as_slice).collect();
+                    assert_eq!(kruskal_wallis_h(&refs),literal_kruskal_wallis(&refs));
+                }
+            }
+        }
+        assert!(kruskal_wallis_h(&[&[1.0],&[f64::NAN]]).is_none());
+    }
+
+    #[test]
+    fn tagged_rank_summary_paired_full_workload() {
+        let groups:Vec<Vec<f64>>=(0..9).map(|i|(0..4096).map(|j|((j*3571+i*47)%8191) as f64).collect()).collect();
+        let refs:Vec<_>=groups.iter().map(Vec::as_slice).collect();
+        let mut literal=Vec::new();let mut shared=Vec::new();
+        for rep in 0..5 {
+            let measure=|f:fn(&[&[f64]])->Option<KruskalWallisResult>|{
+                let start=Instant::now();let result=f(&refs);
+                (result,start.elapsed().as_secs_f64()*1000.0)
+            };
+            let ((a,ta),(b,tb))=if rep%2==0{(measure(literal_kruskal_wallis),measure(kruskal_wallis_h))}else{
+              let right=measure(kruskal_wallis_h);let left=measure(literal_kruskal_wallis);(left,right)
+            };
+            assert_eq!(a,b);literal.push(ta);shared.push(tb);
+        }
+        literal.sort_by(f64::total_cmp);shared.sort_by(f64::total_cmp);
+        writeln!(std::io::stdout(),"Kruskal 9x4096 full workload literal {:.3}ms tagged {:.3}ms; exact equality",literal[2],shared[2]).unwrap();
     }
 }
