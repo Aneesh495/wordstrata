@@ -92,21 +92,6 @@ pub fn ln_gamma(z: f64) -> f64 {
     0.5 * (2.0 * std::f64::consts::PI).ln() + (zm1 + 0.5) * t.ln() - t + x.ln()
 }
 
-/// Evaluates log(n!) cleanly via exact summation for small integers and `ln_gamma` above.
-fn ln_factorial(n: u64) -> f64 {
-    if n <= 1 {
-        return 0.0;
-    }
-    if n <= 32 {
-        let mut acc = 0.0;
-        for k in 2..=n {
-            acc += (k as f64).ln();
-        }
-        return acc;
-    }
-    ln_gamma((n + 1) as f64)
-}
-
 /// Complementary error function `erfc(x)` using Chebyshev / Abramowitz-Stegun expansion.
 pub fn erfc_approx(x: f64) -> f64 {
     if x == 0.0 {
@@ -430,37 +415,38 @@ pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovS
 
 /// Exact two-sided Fisher hypergeometric test for 2x2 table `[a, b; c, d]`.
 pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
-    let row1 = a + b;
-    let row2 = c + d;
-    let col1 = a + c;
-    let total = row1 + row2;
-
-    let hyper_prob = |k: u64| -> f64 {
-        let b1 = col1 - k;
-        let b2 = row1 - k;
-        let d2 = row2 - (col1 - k);
-        let ln_num = ln_factorial(row1)
-            + ln_factorial(row2)
-            + ln_factorial(col1)
-            + ln_factorial(b + d);
-        let ln_den = ln_factorial(total)
-            + ln_factorial(k)
-            + ln_factorial(b2)
-            + ln_factorial(b1)
-            + ln_factorial(d2);
-        (ln_num - ln_den).exp()
-    };
-
-    let p_obs = hyper_prob(a);
+    // Margins need more than 64 bits even though each input cell fits u64.
+    // Work with relative hypergeometric weights along the finite support:
+    // subtracting huge log-factorials destroys narrow rare-event tails.
+    let row1 = a as u128 + b as u128;
+    let row2 = c as u128 + d as u128;
+    let col1 = a as u128 + c as u128;
     let k_min = col1.saturating_sub(row2);
     let k_max = row1.min(col1);
-    let mut p_sum = 0.0_f64;
+    let log_ratio = |k: u128| -> f64 {
+        let first = (row1 - k) as f64 / (k + 1) as f64;
+        let second = (col1 - k) as f64 / (row2 - (col1 - k) + 1) as f64;
+        (first * second).ln()
+    };
+    let add_log = |left: f64, right: f64| -> f64 {
+        if left == f64::NEG_INFINITY { return right; }
+        if right == f64::NEG_INFINITY { return left; }
+        let high = left.max(right);
+        high + (left.min(right) - high).exp().ln_1p()
+    };
+    let mut observed = 0.0_f64;
+    for k in k_min..a as u128 { observed += log_ratio(k); }
+    let mut log_weight = 0.0_f64;
+    let mut log_total = f64::NEG_INFINITY;
+    let mut log_tail = f64::NEG_INFINITY;
     for k in k_min..=k_max {
-        let p = hyper_prob(k);
-        if p <= p_obs * (1.0 + 1e-12) {
-            p_sum += p;
+        log_total = add_log(log_total, log_weight);
+        if log_weight <= observed + 1e-12_f64.ln_1p() {
+            log_tail = add_log(log_tail, log_weight);
         }
+        if k < k_max { log_weight += log_ratio(k); }
     }
+    let p_sum = (log_tail - log_total).exp();
 
     // Haldane-Anscombe 0.5 correction for finite log-odds confidence interval
     let ha = a as f64 + 0.5;
