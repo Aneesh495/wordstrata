@@ -74,10 +74,17 @@ def fit_hurdle_poisson_offset(
     def nll_trunc(p: np.ndarray) -> float:
         eta = np.clip(op + p[0] + p[1] * xp, -18.0, 18.0)
         lam = np.exp(eta)
-        # log(1 - exp(-lam)) stabilized
-        log_one_minus_p0 = np.where(lam > 1e-4, np.log(-np.expm1(-lam)), np.log(lam))
-        ll = np.sum(yp * eta - lam - gammaln(yp + 1.0) - log_one_minus_p0)
-        return float(-ll + 1e-3 * (p[1] ** 2))
+        # Factor lambda out of the nonzero normalization before taking logs.
+        # log((1-exp(-lambda))/lambda) has the expansion
+        # -lambda/2 + lambda^2/24 - lambda^4/2880 + O(lambda^6).
+        # For y=1 the large eta terms cancel symbolically, not numerically.
+        correction = np.where(
+            lam <= 1e-3,
+            -lam / 2.0 + lam * lam / 24.0 - lam**4 / 2880.0,
+            np.log(-np.expm1(-lam)) - eta,
+        )
+        losses = (1.0 - yp) * eta + lam + correction + gammaln(yp + 1.0)
+        return float(np.sum(losses) + 1e-3 * (p[1] ** 2))
 
     res_c = minimize(nll_trunc, np.array([0.0, 0.0]), method="BFGS")
     tot_ll = float(-(res_g.fun + res_c.fun))
