@@ -532,4 +532,19 @@ mod tests {
         }
         assert!(piecewise_bic_breakpoint(&[observed(1, 1.0)], usize::MAX).is_none());
     }
+
+    #[test]
+    fn equal_bic_splits_choose_earliest_without_masking_resolved_perturbations() {
+        // Exact integer least-squares residuals: split 4 = 131/42,
+        // split 5 = 17/5, split 6 = 131/42. Years are sampled, not filled.
+        let values = [2.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        let build = |delta: f64| values.iter().enumerate().map(|(i, &v)|
+            observed(1600 + 7*i as i16, v + if i == 0 { delta } else { 0.0 })
+        ).collect::<Vec<_>>();
+        let tied = piecewise_bic_breakpoint(&build(0.0), 4).unwrap();
+        assert_eq!(tied.break_year, 1628, "numerically equal BIC splits choose the earliest");
+        assert_eq!(tied.n_observed, 10);
+        assert_eq!(piecewise_bic_breakpoint(&build(-0.001), 4).unwrap().break_year, 1642);
+        assert_eq!(piecewise_bic_breakpoint(&build(0.001), 4).unwrap().break_year, 1628);
+    }
 }
