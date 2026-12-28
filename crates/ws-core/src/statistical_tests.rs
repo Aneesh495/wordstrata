@@ -210,18 +210,23 @@ pub fn chi_square_sf(x: f64, df: usize) -> f64 {
 }
 
 /// Computes sample median on a non-empty slice of finite floats.
+#[cfg(test)]
 fn slice_median(vals: &[f64]) -> f64 {
     let mut clean: Vec<f64> = vals.iter().copied().filter(|v| v.is_finite()).collect();
     if clean.is_empty() {
         return 0.0;
     }
     clean.sort_by(|a, b| a.total_cmp(b));
-    let mid = clean.len() / 2;
-    if clean.len() % 2 == 1 {
-        clean[mid]
+    sorted_median(&clean)
+}
+
+fn sorted_median(sorted: &[f64]) -> f64 {
+    let mid = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        sorted[mid]
     } else {
-        let lo = clean[mid - 1];
-        let hi = clean[mid];
+        let lo = sorted[mid - 1];
+        let hi = sorted[mid];
         // Round the entire midpoint, not a separately rounded half-span.
         let sum = lo + hi;
         if sum.is_finite() { sum * 0.5 } else { lo * 0.5 + hi * 0.5 }
@@ -255,20 +260,49 @@ pub fn average_ranks_with_ties(values: &[f64]) -> (Vec<f64>, f64) {
     (ranks, tie_sum)
 }
 
+// Both finite samples are already sorted. Each equal-value run contributes
+// its average rank once for every member of the first sample. The tie
+// adjustment follows the same ascending run order as average_ranks_with_ties.
+fn merged_rank_sum(a: &[f64], b: &[f64]) -> (f64, f64) {
+    let (mut i, mut j) = (0, 0);
+    let (mut rank_sum, mut tie_sum) = (0.0, 0.0);
+    while i < a.len() || j < b.len() {
+        let value = match (a.get(i), b.get(j)) {
+            (Some(&x), Some(&y)) => x.min(y),
+            (Some(&x), None) => x,
+            (None, Some(&y)) => y,
+            (None, None) => break,
+        };
+        let (start_i, start_j) = (i, j);
+        while i < a.len() && a[i] == value {
+            i += 1;
+        }
+        while j < b.len() && b[j] == value {
+            j += 1;
+        }
+        let n_a = i - start_i;
+        let n = (n_a + j - start_j) as f64;
+        let average = 0.5 * ((start_i + start_j + 1) as f64 + (i + j) as f64);
+        rank_sum += n_a as f64 * average;
+        if n > 1.0 {
+            tie_sum += n * n * n - n;
+        }
+    }
+    (rank_sum, tie_sum)
+}
+
 /// Two-sample Mann-Whitney U test comparing independent finite observations in `a` and `b`.
 pub fn mann_whitney_u(a: &[f64], b: &[f64]) -> Option<MannWhitneyResult> {
-    let clean_a: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
-    let clean_b: Vec<f64> = b.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut clean_a: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut clean_b: Vec<f64> = b.iter().copied().filter(|v| v.is_finite()).collect();
     let n1 = clean_a.len();
     let n2 = clean_b.len();
     if n1 == 0 || n2 == 0 {
         return None;
     }
-    let mut combined = Vec::with_capacity(n1 + n2);
-    combined.extend_from_slice(&clean_a);
-    combined.extend_from_slice(&clean_b);
-    let (ranks, tie_sum) = average_ranks_with_ties(&combined);
-    let r1: f64 = ranks[..n1].iter().sum();
+    clean_a.sort_unstable_by(f64::total_cmp);
+    clean_b.sort_unstable_by(f64::total_cmp);
+    let (r1, tie_sum) = merged_rank_sum(&clean_a, &clean_b);
     let nf1 = n1 as f64;
     let nf2 = n2 as f64;
     let total_n = (n1 + n2) as f64;
@@ -302,8 +336,8 @@ pub fn mann_whitney_u(a: &[f64], b: &[f64]) -> Option<MannWhitneyResult> {
         z_score: if u1 >= mu { z } else { -z },
         p_value,
         rank_biserial_r,
-        median_a: slice_median(&clean_a),
-        median_b: slice_median(&clean_b),
+        median_a: sorted_median(&clean_a),
+        median_b: sorted_median(&clean_b),
     })
 }
 
@@ -984,5 +1018,86 @@ mod spearman_pairing_tests {
         assert_eq!(aligned.n, 3);
         assert_eq!(aligned.rho, -1.0);
         assert!(spearman_rank_correlation(&x, &[4.0, f64::NAN, f64::NAN, 1.0]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod merged_rank_tests {
+    use super::*;
+
+    fn baseline(a: &[f64], b: &[f64]) -> (f64, f64, f64, f64) {
+        let combined = [a, b].concat();
+        let (ranks, ties) = average_ranks_with_ties(&combined);
+        (ranks[..a.len()].iter().sum(), ties, slice_median(a), slice_median(b))
+    }
+
+    fn merged(a: &[f64], b: &[f64]) -> (f64, f64, f64, f64) {
+        let mut a = a.to_vec();
+        let mut b = b.to_vec();
+        a.sort_unstable_by(f64::total_cmp);
+        b.sort_unstable_by(f64::total_cmp);
+        let (ranks, ties) = merged_rank_sum(&a, &b);
+        (ranks, ties, sorted_median(&a), sorted_median(&b))
+    }
+
+    #[test]
+    fn merged_rank_runs_match_literal_rank_all_small_tie_patterns() {
+        for mut code in 0..6561 {
+            let mut rows = [0.0; 8];
+            for v in &mut rows {
+                *v = (code % 3) as f64 - 1.0;
+                code /= 3;
+            }
+            for cut in 1..8 {
+                let (a, b) = rows.split_at(cut);
+                assert_eq!(merged(a, b), baseline(a, b));
+                let actual = mann_whitney_u(a, b).unwrap();
+                let (r1, _, ma, mb) = baseline(a, b);
+                let n1 = a.len() as f64;
+                let n2 = b.len() as f64;
+                let u = r1 - n1 * (n1 + 1.0) / 2.0;
+                assert_eq!(actual.u_stat, u.min(n1 * n2 - u));
+                assert_eq!(actual.median_a, ma);
+                assert_eq!(actual.median_b, mb);
+            }
+        }
+        let a = [-0.0, 0.0, f64::MAX, -f64::MAX];
+        let b = [0.0, -0.0, 1.0, -1.0];
+        assert_eq!(merged(&a, &b), baseline(&a, &b));
+        let result = mann_whitney_u(&[f64::NAN, -0.0, 1.0], &[f64::INFINITY, 0.0, 1.0]).unwrap();
+        assert_eq!(result, mann_whitney_u(&[-0.0, 1.0], &[0.0, 1.0]).unwrap());
+    }
+
+    #[test]
+    fn merged_rank_workload_matches_full_previous_path() {
+        let a: Vec<_> = (0..32000).map(|i| ((i * 7919) % 3571) as f64).collect();
+        let b: Vec<_> = (0..24000).map(|i| ((i * 1907) % 4093) as f64).collect();
+        assert_eq!(merged(&a, &b), baseline(&a, &b));
+        let mut old = Vec::new();
+        let mut new = Vec::new();
+        for rep in 0..5 {
+            let base = || {
+                let start = std::time::Instant::now();
+                let output = baseline(&a, &b);
+                (output, start.elapsed())
+            };
+            let fast = || {
+                let start = std::time::Instant::now();
+                let output = merged(&a, &b);
+                (output, start.elapsed())
+            };
+            let (x, y) = if rep % 2 == 0 {
+                (base(), fast())
+            } else {
+                let y = fast();
+                (base(), y)
+            };
+            assert_eq!(x.0, y.0);
+            old.push(x.1);
+            new.push(y.1);
+        }
+        old.sort_unstable();
+        new.sort_unstable();
+        println!("Mann-Whitney 56000 observations, identical rank/tie/median tuple: {:?} -> {:?}", old[2], new[2]);
     }
 }
