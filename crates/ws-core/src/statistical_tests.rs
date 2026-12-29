@@ -582,6 +582,22 @@ mod kolmogorov_survival_tests {
     use super::*;
 
     #[test]
+    fn ks_small_samples_match_literal_conditional_permutations() {
+        for (a, b, expected) in [
+            (&[0.0, 1.0, 2.0][..], &[3.0, 4.0, 5.0][..], 0.1),
+            (&[0.0, 0.0][..], &[1.0, 1.0][..], 1.0 / 3.0),
+            (&[0.0, 0.0][..], &[0.0, 1.0][..], 1.0),
+            (&[0.0, 1.0, 1.0][..], &[0.0, 2.0][..], 0.6),
+            (&[0.0][..], &[1.0][..], 1.0),
+        ] {
+            let result = kolmogorov_smirnov_two_sample(a, b).unwrap();
+            assert!((result.p_value - expected).abs() < 1e-14,
+                "a={a:?}, b={b:?}, got {}, expected {expected}", result.p_value);
+        }
+    }
+
+
+    #[test]
     fn nearly_identical_interleaved_samples_retain_high_survival() {
         for n in [1000usize, 10000, 20000] {
             let a: Vec<_> = (0..n).map(|i| 2.0 * i as f64).collect();
