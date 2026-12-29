@@ -1,0 +1,68 @@
+name: Wordstrata native observability browser lab
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p ws-web-observability
+      - run: |
+          cargo build --locked --release -p ws-web-observability --target wasm32-unknown-unknown
+          mkdir -p /tmp/ws-site
+          cp crates/ws-web-observability/site/{index.html,style.css,app.js} /tmp/ws-site/
+          cp target/wasm32-unknown-unknown/release/ws_web_observability.wasm /tmp/ws-site/
+          python3 scripts/build_observability_atlas.py /tmp/ws-site/history.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --directory /tmp/ws-site >/tmp/wordstrata-browser.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in $(seq 1 20); do curl --fail --silent http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          python3 crates/ws-web-observability/site/browser_test.py http://127.0.0.1:8765/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: /tmp/ws-site
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+  production-browser:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - run: python3 crates/ws-web-observability/site/browser_test.py https://aneesh495.github.io/wordstrata/

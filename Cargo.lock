@@ -2309,6 +2309,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-web-observability"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ws-core",
+]
+
+[[package]]
 name = "xattr"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

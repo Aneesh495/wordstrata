@@ -6,6 +6,7 @@ members = [
     "crates/ws-ingest",
     "crates/ws-index",
     "crates/ws-cli",
+    "crates/ws-web-observability",
 ]
 
 [workspace.package]
