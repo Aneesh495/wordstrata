@@ -363,7 +363,55 @@ fn kolmogorov_survival(lambda: f64) -> f64 {
     (2.0 * sum).clamp(0.0, 1.0)
 }
 
+// Count assignments of the pooled, labelled observations conditional on
+// their observed values. A tied run of size g has binomial(g, k) possible
+// choices of k labels from sample A. Test the CDF only after the full run.
+// Counts cannot exceed 2^60 under the caller's explicit sample-size bound.
+fn ks_exact_conditional_tail(na: usize, nb: usize, runs: &[usize], observed: u128) -> f64 {
+    fn choose(n: usize, k: usize) -> u128 {
+        let k = k.min(n - k);
+        (1..=k).fold(1u128, |value, i| {
+            value * (n - k + i) as u128 / i as u128
+        })
+    }
+    if observed == 0 {
+        return 1.0;
+    }
+    let mut below = vec![0u128; na + 1];
+    below[0] = 1;
+    let mut seen = 0;
+    for &g in runs {
+        let mut next = vec![0u128; na + 1];
+        let weights: Vec<_> = (0..=g).map(|k| choose(g, k)).collect();
+        for (i, &count) in below.iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            for (k, &weight) in weights.iter().enumerate().take(na - i + 1) {
+                let a = i + k;
+                let b = seen + g - a;
+                if b > nb {
+                    continue;
+                }
+                let gap = (a as u128 * nb as u128).abs_diff(b as u128 * na as u128);
+                if gap < observed {
+                    next[a] += count * weight;
+                }
+            }
+        }
+        seen += g;
+        below = next;
+    }
+    let total = choose(na + nb, na);
+    // Subtract exact integer counts before converting to floating-point:
+    // this preserves even the extreme rare tail of an entirely separated sample.
+    (total - below[na]) as f64 / total as f64
+}
+
 /// Two-sample Kolmogorov-Smirnov test comparing empirical CDFs of `a` and `b`.
+/// For a pooled finite sample of at most 60 observations, the p-value is the
+/// exact conditional permutation tail (ties tested at completed value runs).
+/// Larger samples retain the asymptotic Kolmogorov survival approximation.
 pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovSmirnovResult> {
     let mut sa: Vec<f64> = a.iter().copied().filter(|v| v.is_finite()).collect();
     let mut sb: Vec<f64> = b.iter().copied().filter(|v| v.is_finite()).collect();
@@ -377,8 +425,10 @@ pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovS
     let nb = sb.len();
     let mut ia = 0usize;
     let mut ib = 0usize;
-    let mut max_d = 0.0_f64;
+    let mut max_gap = 0u128;
     let mut crit_x = sa[0];
+    let exact_small = na + nb <= 60;
+    let mut runs = Vec::new();
 
     while ia < na || ib < nb {
         let next_x = match (sa.get(ia), sb.get(ib)) {
@@ -387,22 +437,31 @@ pub fn kolmogorov_smirnov_two_sample(a: &[f64], b: &[f64]) -> Option<KolmogorovS
             (None, Some(&vb)) => vb,
             (None, None) => break,
         };
+        let previous = ia + ib;
         while ia < na && sa[ia] <= next_x {
             ia += 1;
         }
         while ib < nb && sb[ib] <= next_x {
             ib += 1;
         }
-        let diff = ((ia as f64) / (na as f64) - (ib as f64) / (nb as f64)).abs();
-        if diff > max_d {
-            max_d = diff;
+        if exact_small {
+            runs.push(ia + ib - previous);
+        }
+        let gap = (ia as u128 * nb as u128).abs_diff(ib as u128 * na as u128);
+        if gap > max_gap {
+            max_gap = gap;
             crit_x = next_x;
         }
     }
 
-    let en = ((na as f64) * (nb as f64) / ((na + nb) as f64)).sqrt();
-    let lambda = (en + 0.12 + 0.11 / en) * max_d;
-    let p_value = kolmogorov_survival(lambda);
+    let max_d = max_gap as f64 / (na as f64 * nb as f64);
+    let p_value = if exact_small {
+        ks_exact_conditional_tail(na, nb, &runs, max_gap)
+    } else {
+        let en = ((na as f64) * (nb as f64) / ((na + nb) as f64)).sqrt();
+        let lambda = (en + 0.12 + 0.11 / en) * max_d;
+        kolmogorov_survival(lambda)
+    };
 
     Some(KolmogorovSmirnovResult {
         n_a: na,
@@ -596,6 +655,72 @@ mod kolmogorov_survival_tests {
         }
     }
 
+
+
+    #[test]
+    fn ks_tied_permutation_tail_matches_all_small_label_assignments() {
+        // Enumerate all sorted length-six ternary populations, then every
+        // nontrivial observed label mask and every same-size relabelling.
+        let gap = |pool: &[f64], mask: u32| {
+            let na = mask.count_ones() as i64;
+            let nb = pool.len() as i64 - na;
+            (0..=2).map(|value| {
+                let mut a = 0i64;
+                let mut b = 0i64;
+                for (i, &x) in pool.iter().enumerate() {
+                    if x <= value as f64 {
+                        if mask & (1 << i) != 0 { a += 1; } else { b += 1; }
+                    }
+                }
+                (a * nb - b * na).unsigned_abs()
+            }).max().unwrap()
+        };
+        let mut checked = 0;
+        for zeroes in 0..=6 {
+            for ones in 0..=6-zeroes {
+                let mut pool = vec![0.0; zeroes];
+                pool.extend(vec![1.0; ones]);
+                pool.extend(vec![2.0; 6-zeroes-ones]);
+                for observed in 1u32..63 {
+                    let mut a = Vec::new();
+                    let mut b = Vec::new();
+                    for (i, &v) in pool.iter().enumerate() {
+                        if observed & (1 << i) != 0 { a.push(v); } else { b.push(v); }
+                    }
+                    let threshold = gap(&pool, observed);
+                    let mut total = 0;
+                    let mut tail = 0;
+                    for assignment in 1u32..63 {
+                        if assignment.count_ones() == observed.count_ones() {
+                            total += 1;
+                            if gap(&pool, assignment) >= threshold { tail += 1; }
+                        }
+                    }
+                    let expected = tail as f64 / total as f64;
+                    let result = kolmogorov_smirnov_two_sample(&a, &b).unwrap();
+                    assert_eq!(result.p_value, expected);
+                    assert_eq!(kolmogorov_smirnov_two_sample(&b, &a).unwrap().p_value, expected);
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 1736);
+    }
+
+    #[test]
+    fn ks_exact_limit_retains_rare_tail_and_larger_uses_asymptotic_calibration() {
+        let a: Vec<_> = (0..30).map(|i| i as f64).collect();
+        let b: Vec<_> = (30..60).map(|i| i as f64).collect();
+        let result = kolmogorov_smirnov_two_sample(&a, &b).unwrap();
+        assert_eq!(result.d_statistic, 1.0);
+        // Only two of binomial(60,30) labellings have complete separation.
+        let expected = 2.0 / 118_264_581_564_861_424u128 as f64;
+        assert_eq!(result.p_value, expected);
+        let b: Vec<_> = (30..61).map(|i| i as f64).collect();
+        let result = kolmogorov_smirnov_two_sample(&a, &b).unwrap();
+        let en = (30.0_f64 * 31.0 / 61.0).sqrt();
+        assert_eq!(result.p_value, kolmogorov_survival(en + 0.12 + 0.11 / en));
+    }
 
     #[test]
     fn nearly_identical_interleaved_samples_retain_high_survival() {
