@@ -1400,6 +1400,32 @@ mod spearman_exact_permutation_tests {
         }
     }
 
+
+    #[test]
+    fn spearman_medium_samples_match_exact_labeled_permutation_tails() {
+        for n in 9..=11 {
+            let x: Vec<f64> = (0..n).map(|v| v as f64).collect();
+            let y: Vec<f64> = x.iter().rev().copied().collect();
+            let total: u64 = (1..=n as u64).product();
+            for other in [&x, &y] {
+                let result = spearman_rank_correlation(&x, other).unwrap();
+                assert!((result.p_value - 2.0 / total as f64).abs() < 1e-14,
+                    "perfect correlation n={n}: {}", result.p_value);
+            }
+        }
+        let cases: &[(&[f64], &[f64], u64, u64)] = &[
+            (&[0.,0.,1.,2.,2.,3.,3.,4.,5.], &[2.,3.,0.,1.,5.,3.,2.,0.,4.], 295064, 362880),
+            (&[0.,0.,0.,1.,1.,1.,2.,2.,2.], &[0.,0.,0.,1.,1.,1.,2.,2.,2.], 432, 362880),
+            (&[0.,0.,0.,0.,0.,1.,1.,1.,1.,1.], &[0.,0.,0.,0.,0.,1.,1.,1.,1.,1.], 28800, 3628800),
+        ];
+        for &(x,y,extreme,total) in cases {
+            for (a,b) in [(x,y),(y,x)] {
+                let p = spearman_rank_correlation(a,b).unwrap().p_value;
+                assert!((p - extreme as f64 / total as f64).abs() < 1e-14, "tied sample: {p}");
+            }
+        }
+    }
+
     #[test]
     fn spearman_exact_tail_uses_only_complete_pairs_and_handles_constant_ranks() {
         let result = spearman_rank_correlation(
@@ -1410,7 +1436,7 @@ mod spearman_exact_permutation_tests {
         let constant = spearman_rank_correlation(&[0., -0., 0.], &[1., 2., 3.]).unwrap();
         assert_eq!(constant.rho, 0.0);
         assert_eq!(constant.p_value, 1.0);
-        let large = (0..9).map(|v| v as f64).collect::<Vec<_>>();
+        let large = (0..12).map(|v| v as f64).collect::<Vec<_>>();
         // Preserve the existing asymptotic path outside the exact bound.
         assert_eq!(spearman_rank_correlation(&large, &large).unwrap().p_value, 0.0);
     }
