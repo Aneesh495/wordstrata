@@ -149,7 +149,7 @@ enum Token {
     LParen,
     RParen,
     Op(BinaryOp),
-    Ident(String, bool), // (text, bracketed)
+    Ident(String, bool, Option<String>), // (text, bracketed, explicit bracket suffix)
 }
 
 /// Parses an Ngram composition DSL string into a validated `DslExpr`.
@@ -210,7 +210,7 @@ fn tokenize_dsl(input: &str) -> Result<Vec<Token>> {
                     i + 1 < chars.len() && !chars[i + 1].is_whitespace() && chars[i + 1] != ')';
                 if prev_non_ws && next_non_ws {
                     // Merge with previous Ident if present
-                    if let Some(Token::Ident(prev, false)) = out.last_mut() {
+                    if let Some(Token::Ident(prev, false, None)) = out.last_mut() {
                         prev.push('-');
                         i += 1;
                         while i < chars.len()
@@ -237,18 +237,23 @@ fn tokenize_dsl(input: &str) -> Result<Vec<Token>> {
                         "unclosed '[' in DSL expression".to_string(),
                     ));
                 }
-                let mut literal: String = chars[start..i].iter().collect();
+                let literal: String = chars[start..i].iter().collect();
                 i += 1;
-                if i < chars.len() && chars[i] == ':' {
+                let suffix = if i < chars.len() && chars[i] == ':' {
+                    i += 1;
+                    let suffix_start = i;
                     while i < chars.len()
                         && !chars[i].is_whitespace()
-                        && !matches!(chars[i], '(' | ')' | '+' | '*' | '/')
+                        && !matches!(chars[i], '(' | ')' | '+' | '*' | '/' | '[')
+                        && !(chars[i] == '-' && (i + 1 == chars.len() || chars[i + 1].is_whitespace()))
                     {
-                        literal.push(chars[i]);
                         i += 1;
                     }
-                }
-                out.push(Token::Ident(literal, true));
+                    Some(chars[suffix_start..i].iter().collect())
+                } else {
+                    None
+                };
+                out.push(Token::Ident(literal, true, suffix));
             }
             _ => {
                 let start = i;
@@ -278,7 +283,7 @@ fn tokenize_dsl(input: &str) -> Result<Vec<Token>> {
                 let raw: String = chars[start..i].iter().collect();
                 let trimmed = raw.trim().to_string();
                 if !trimmed.is_empty() {
-                    out.push(Token::Ident(trimmed, false));
+                    out.push(Token::Ident(trimmed, false, None));
                 }
             }
         }
@@ -342,7 +347,7 @@ fn parse_primary(tokens: &[Token], pos: &mut usize) -> Result<DslExpr> {
             *pos += 1;
             Ok(inner)
         }
-        Token::Ident(raw, bracketed) => {
+        Token::Ident(raw, bracketed, suffix) => {
             *pos += 1;
             if !bracketed {
                 if let Ok(num) = raw.parse::<f64>() {
@@ -351,7 +356,10 @@ fn parse_primary(tokens: &[Token], pos: &mut usize) -> Result<DslExpr> {
                     }
                 }
             }
-            let (term_part, corpus_override) = if let Some((lhs, rhs)) = raw.rsplit_once(':') {
+            let (term_part, corpus_override) = if *bracketed {
+                let corpus = suffix.as_deref().map(CorpusId::parse).transpose()?;
+                (raw.clone(), corpus)
+            } else if let Some((lhs, rhs)) = raw.rsplit_once(':') {
                 if !lhs.is_empty() && !rhs.is_empty() {
                     (lhs.trim().to_string(), Some(CorpusId::parse(rhs)?))
                 } else {
