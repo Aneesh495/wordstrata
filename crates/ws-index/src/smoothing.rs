@@ -2,6 +2,7 @@
 
 use crate::engine::SeriesQueryResponse;
 use serde::{Deserialize, Serialize};
+use ws_core::stats_types::empirical_quantiles;
 use ws_core::{empirical_quantile, ObservationStatus};
 
 /// Gap-aware smoothed trajectory point preserving explicit missing/censored states.
@@ -92,9 +93,7 @@ pub fn analyze_gap_aware_smoothing(
         } else {
             None
         };
-        let q25 = empirical_quantile(&win_vals, 0.25);
-        let med = empirical_quantile(&win_vals, 0.5);
-        let q75 = empirical_quantile(&win_vals, 0.75);
+        let [q25, med, q75] = empirical_quantiles(&win_vals, [0.25, 0.5, 0.75]);
 
         let hz = med.and_then(|m| {
             let abs_devs: Vec<f64> = win_vals.iter().map(|v| (v - m).abs()).collect();
