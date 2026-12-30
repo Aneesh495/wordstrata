@@ -413,3 +413,20 @@ fn statistical_tests_and_telemetry_oracles() {
     assert!(ws_core::hellinger_distance(&[0.5, 0.5], &[0.5, 0.5]) < 1e-9);
     assert!(ws_core::hellinger_distance(&[1.0, 0.0], &[0.0, 1.0]) > 0.99);
 }
+
+#[test]
+fn bracket_literals_keep_internal_colons_separate_from_corpus_suffixes() {
+    for term in ["time:piece", "seven:eng-2020", "a:b:c", "a+b / c"] {
+        for suffix in ["", ":eng-gb-2020"] {
+            let input = format!("[{term}]{suffix}");
+            let parsed = parse_dsl_expr(&input).unwrap();
+            let mut terms = Vec::new();
+            parsed.collect_terms(&mut terms);
+            assert_eq!(terms.len(), 1);
+            assert_eq!(terms[0].raw_term, term);
+            assert!(terms[0].bracket_literal);
+            assert_eq!(terms[0].corpus_override, if suffix.is_empty() { None } else { Some(CorpusId::EngGb2020) });
+            assert_eq!(parsed.to_string(), input);
+        }
+    }
+}
