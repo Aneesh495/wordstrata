@@ -1339,3 +1339,46 @@ mod fisher_large_margin_regression {
         assert_eq!(fisher_exact_2x2(u64::MAX,0,0,0).p_value,1.0);
     }
 }
+
+#[cfg(test)]
+mod spearman_exact_permutation_tests {
+    use super::*;
+
+    #[test]
+    fn spearman_small_samples_match_exact_labeled_permutations() {
+        let cases: &[(&[f64], &[f64], u64, u64)] = &[
+            (&[1., 2., 3.], &[1., 2., 3.], 2, 6),
+            (&[1., 2., 3.], &[3., 1., 2.], 6, 6),
+            (&[1., 1., 2.], &[1., 1., 2.], 2, 6),
+            (&[1., 1., 2., 3.], &[3., 2., 1., 1.], 6, 24),
+            (&[1., 2., 3., 4.], &[1., 3., 2., 4.], 8, 24),
+            (&[1., 1., 2., 2., 3.], &[2., 1., 3., 1., 2.], 84, 120),
+            (&[1., 2., 3., 4., 5., 6.], &[6., 5., 4., 3., 2., 1.], 2, 720),
+            (&[0., 1., 2., 3., 4., 5., 6., 7.], &[0., 1., 2., 3., 4., 5., 6., 7.], 2, 40320),
+            (&[0., 0., 1., 2., 2., 3., 3., 4.], &[2., 3., 0., 1., 4., 3., 2., 0.], 25664, 40320),
+        ];
+        for &(x, y, extreme, total) in cases {
+            let expected = extreme as f64 / total as f64;
+            for (a, b) in [(x, y), (y, x)] {
+                let result = spearman_rank_correlation(a, b).unwrap();
+                assert!((result.p_value - expected).abs() < 1e-14,
+                    "x={a:?}, y={b:?}: {} != {expected}", result.p_value);
+            }
+        }
+    }
+
+    #[test]
+    fn spearman_exact_tail_uses_only_complete_pairs_and_handles_constant_ranks() {
+        let result = spearman_rank_correlation(
+            &[1., 2., f64::NAN, 3.], &[3., 2., 99., 1.]).unwrap();
+        assert_eq!(result.n, 3);
+        assert_eq!(result.rho, -1.0);
+        assert!((result.p_value - 1.0 / 3.0).abs() < 1e-14);
+        let constant = spearman_rank_correlation(&[0., -0., 0.], &[1., 2., 3.]).unwrap();
+        assert_eq!(constant.rho, 0.0);
+        assert_eq!(constant.p_value, 1.0);
+        let large = (0..9).map(|v| v as f64).collect::<Vec<_>>();
+        // Preserve the existing asymptotic path outside the exact bound.
+        assert_eq!(spearman_rank_correlation(&large, &large).unwrap().p_value, 0.0);
+    }
+}
