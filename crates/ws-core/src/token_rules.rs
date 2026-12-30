@@ -61,43 +61,10 @@ pub fn modernize_archaic_orthography(raw: &str) -> ArchaicNormalizationResult {
         rules.push(ArchaicRule::IJCanonicalization);
     }
 
-    // -eth third-person singular verb endings (e.g. `hath`, `doth`, `maketh`, `speaketh`)
-    if s == "hath" {
-        s = "has".to_string();
+    // Keep the accepted forms explicit: no destructive suffix stripping.
+    if let Some((_, modern)) = ARCHAIC_VERBS.iter().find(|(old, _)| *old == s.as_str()) {
+        s = (*modern).to_string();
         rules.push(ArchaicRule::EarlyModernVerbEth);
-    } else if s == "doth" {
-        s = "does".to_string();
-        rules.push(ArchaicRule::EarlyModernVerbEth);
-    } else if s == "saith" {
-        s = "says".to_string();
-        rules.push(ArchaicRule::EarlyModernVerbEth);
-    } else if s.ends_with("eth") && s.len() >= 6 && !matches!(s.as_str(), "teeth" | "twelfth") {
-        // Record candidate without blind destructive stripping unless known verbal root
-        if matches!(
-            s.as_str(),
-            "maketh" | "taketh" | "giveth" | "liveth" | "loveth" | "speaketh" | "knoweth" | "cometh" | "goeth" | "seeth"
-        ) {
-            let base = s.strip_suffix("eth").unwrap();
-            s = match base {
-                "mak" => "makes",
-                "tak" => "takes",
-                "giv" => "gives",
-                "liv" => "lives",
-                "lov" => "loves",
-                "com" => "comes",
-                "se" => "sees",
-                other => return ArchaicNormalizationResult {
-                    raw: raw.to_string(),
-                    modernized: format!("{other}s"),
-                    applied_rules: {
-                        rules.push(ArchaicRule::EarlyModernVerbEth);
-                        rules
-                    },
-                },
-            }
-            .to_string();
-            rules.push(ArchaicRule::EarlyModernVerbEth);
-        }
     }
 
     ArchaicNormalizationResult {
@@ -106,6 +73,22 @@ pub fn modernize_archaic_orthography(raw: &str) -> ArchaicNormalizationResult {
         applied_rules: rules,
     }
 }
+
+const ARCHAIC_VERBS: &[(&str, &str)] = &[
+    ("hath", "has"),
+    ("doth", "does"),
+    ("saith", "says"),
+    ("maketh", "makes"),
+    ("taketh", "takes"),
+    ("giveth", "gives"),
+    ("liveth", "lives"),
+    ("loveth", "loves"),
+    ("speaketh", "speaks"),
+    ("knoweth", "knows"),
+    ("cometh", "comes"),
+    ("goeth", "goes"),
+    ("seeth", "sees"),
+];
 
 fn match_uv_table(s: &str) -> Option<&'static str> {
     match s {
@@ -144,13 +127,12 @@ pub fn expand_historical_variants(canonical: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let lower = canonical.trim().to_lowercase();
     out.insert(lower.clone());
-    if lower == "has" {
-        out.insert("hath".to_string());
-    } else if lower == "does" {
-        out.insert("doth".to_string());
-    } else if lower == "says" {
-        out.insert("saith".to_string());
-    } else if lower == "upon" {
+    for &(old, modern) in ARCHAIC_VERBS {
+        if modern == lower {
+            out.insert(old.to_string());
+        }
+    }
+    if lower == "upon" {
         out.insert("vpon".to_string());
     } else if lower == "have" {
         out.insert("haue".to_string());
@@ -158,4 +140,35 @@ pub fn expand_historical_variants(canonical: &str) -> BTreeSet<String> {
         out.insert("iustice".to_string());
     }
     out
+}
+
+
+#[cfg(test)]
+mod archaic_verb_tests {
+    use super::*;
+
+    #[test]
+    fn declared_verb_forms_normalize_and_round_trip_through_variant_expansion() {
+        let pairs = [
+            ("hath", "has"), ("doth", "does"), ("saith", "says"),
+            ("maketh", "makes"), ("taketh", "takes"), ("giveth", "gives"),
+            ("liveth", "lives"), ("loveth", "loves"), ("speaketh", "speaks"),
+            ("knoweth", "knows"), ("cometh", "comes"), ("goeth", "goes"),
+            ("seeth", "sees"),
+        ];
+        for (old, modern) in pairs {
+            let raw = format!(" {old} ");
+            let result = modernize_archaic_orthography(&raw);
+            assert_eq!(result.raw, raw);
+            assert_eq!(result.modernized, modern, "{old}");
+            assert_eq!(result.applied_rules, vec![ArchaicRule::EarlyModernVerbEth]);
+            assert!(expand_historical_variants(modern).contains(old), "{modern}");
+            assert_eq!(modernize_archaic_orthography(modern).modernized, modern);
+        }
+        for unchanged in ["teeth", "twelfth", "abeth", "unknowneth"] {
+            let result = modernize_archaic_orthography(unchanged);
+            assert_eq!(result.modernized, unchanged);
+            assert!(result.applied_rules.is_empty());
+        }
+    }
 }
