@@ -530,16 +530,58 @@ pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
     }
 }
 
+// Exact subset dynamic programming for medium-sized samples. Each state
+// counts labeled permutations of one chosen subset with a centered dot
+// product. Taking a completed subset map releases its memory; later masks
+// are strictly larger. n<=11 bounds both the state space and u64 counts.
+fn spearman_subset_counts(a: &[i64], b: &[i64], observed: i64) -> (u64, u64, u64) {
+    use std::collections::HashMap;
+    let n = a.len();
+    debug_assert!(n <= 11 && n == b.len());
+    let full = (1usize << n) - 1;
+    let mut maps: Vec<HashMap<i64, u64>> = (0..=full).map(|_| HashMap::new()).collect();
+    maps[0].insert(0, 1);
+    let mut transitions = 0;
+    for mask in 0..full {
+        let position = mask.count_ones() as usize;
+        let partial = std::mem::take(&mut maps[mask]);
+        for (score, count) in partial {
+            for (j, &rank) in b.iter().enumerate() {
+                let bit = 1usize << j;
+                if mask & bit == 0 {
+                    let next_score = score + a[position] * rank;
+                    *maps[mask | bit].entry(next_score).or_default() += count;
+                    transitions += 1;
+                }
+            }
+        }
+    }
+    let mut total = 0;
+    let mut extreme = 0;
+    for (&score, &count) in &maps[full] {
+        total += count;
+        if score.abs() >= observed {
+            extreme += count;
+        }
+    }
+    (extreme, total, transitions)
+}
+
 // Conditional two-sided permutation test for exchangeable complete pairs.
 // Average ranks are half integers. Doubling the centered ranks makes the
 // observed and permuted dot products exact; the variance terms are constant.
 fn spearman_exact_tail(rx: &[f64], ry: &[f64]) -> f64 {
     let n = rx.len();
-    debug_assert!(n <= 8 && n == ry.len());
+    debug_assert!(n <= 11 && n == ry.len());
     let centered = |rank: f64| (2.0 * rank) as i64 - (n as i64 + 1);
     let a: Vec<i64> = rx.iter().map(|&rank| centered(rank)).collect();
     let mut b: Vec<i64> = ry.iter().map(|&rank| centered(rank)).collect();
     let observed = a.iter().zip(&b).map(|(x, y)| x * y).sum::<i64>().abs();
+    if n > 8 {
+        let (extreme, total, _) = spearman_subset_counts(&a, &b, observed);
+        debug_assert_eq!(total, (1..=n as u64).product::<u64>());
+        return extreme as f64 / total as f64;
+    }
     // Equal ranks are intentionally permuted as labeled observations:
     // each distinct arrangement has the same multiplicity under the null.
     fn visit(a: &[i64], b: &mut [i64], i: usize, dot: i64, observed: i64) -> u64 {
@@ -559,7 +601,7 @@ fn spearman_exact_tail(rx: &[f64], ry: &[f64]) -> f64 {
     extreme as f64 / total as f64
 }
 
-/// Computes Spearman rank correlation on finite pairs. For 3–8 complete pairs,
+/// Computes Spearman rank correlation on finite pairs. For 3–11 complete pairs,
 /// the two-sided p-value is exact under exchangeability (including ties); larger
 /// samples use the existing normal/t-like asymptotic approximation.
 /// Inputs must have equal lengths; incomplete finite pairs are removed together.
@@ -605,7 +647,7 @@ pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult>
     let t_stat = rho * ((n as f64 - 2.0) / denom).sqrt();
     // Use asymptotic chi2 on z^2 * (n-3) / Fisher z when n >= 10, t-ish fallback otherwise
     let z = 0.5 * ((1.0 + rho) / (1.0 - rho).max(1e-12)).ln() * ((n as f64) - 3.0).max(1.0).sqrt();
-    let p_value = if n <= 8 {
+    let p_value = if n <= 11 {
         spearman_exact_tail(&rx, &ry)
     } else if (1.0 - rho.abs()) < 1e-12 {
         0.0
@@ -1400,6 +1442,43 @@ mod spearman_exact_permutation_tests {
         }
     }
 
+
+    #[test]
+    fn spearman_medium_samples_match_exact_labeled_permutation_tails() {
+        for n in 9..=11 {
+            let x: Vec<f64> = (0..n).map(|v| v as f64).collect();
+            let y: Vec<f64> = x.iter().rev().copied().collect();
+            let total: u64 = (1..=n as u64).product();
+            for other in [&x, &y] {
+                let result = spearman_rank_correlation(&x, other).unwrap();
+                assert!((result.p_value - 2.0 / total as f64).abs() < 1e-14,
+                    "perfect correlation n={n}: {}", result.p_value);
+            }
+        }
+        let cases: &[(&[f64], &[f64], u64, u64)] = &[
+            (&[0.,0.,1.,2.,2.,3.,3.,4.,5.], &[2.,3.,0.,1.,5.,3.,2.,0.,4.], 295064, 362880),
+            (&[0.,0.,0.,1.,1.,1.,2.,2.,2.], &[0.,0.,0.,1.,1.,1.,2.,2.,2.], 432, 362880),
+            (&[0.,0.,0.,0.,0.,1.,1.,1.,1.,1.], &[0.,0.,0.,0.,0.,1.,1.,1.,1.,1.], 28800, 3628800),
+        ];
+        for &(x,y,extreme,total) in cases {
+            for (a,b) in [(x,y),(y,x)] {
+                let p = spearman_rank_correlation(a,b).unwrap().p_value;
+                assert!((p - extreme as f64 / total as f64).abs() < 1e-14, "tied sample: {p}");
+            }
+        }
+    }
+
+
+    #[test]
+    fn spearman_subset_work_reuses_partial_rank_sums() {
+        let a: Vec<i64> = (0..11).map(|v| 2 * v - 10).collect();
+        let observed: i64 = a.iter().map(|x| x*x).sum();
+        let (extreme,total,transitions) = spearman_subset_counts(&a,&a,observed);
+        assert_eq!((extreme,total), (2,39916800));
+        assert_eq!(transitions, 484549);
+        assert!(transitions < total / 50);
+    }
+
     #[test]
     fn spearman_exact_tail_uses_only_complete_pairs_and_handles_constant_ranks() {
         let result = spearman_rank_correlation(
@@ -1410,7 +1489,7 @@ mod spearman_exact_permutation_tests {
         let constant = spearman_rank_correlation(&[0., -0., 0.], &[1., 2., 3.]).unwrap();
         assert_eq!(constant.rho, 0.0);
         assert_eq!(constant.p_value, 1.0);
-        let large = (0..9).map(|v| v as f64).collect::<Vec<_>>();
+        let large = (0..12).map(|v| v as f64).collect::<Vec<_>>();
         // Preserve the existing asymptotic path outside the exact bound.
         assert_eq!(spearman_rank_correlation(&large, &large).unwrap().p_value, 0.0);
     }
