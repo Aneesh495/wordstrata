@@ -530,7 +530,38 @@ pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
     }
 }
 
-/// Computes Spearman rank correlation and two-sided normal/t-like p-value on finite pairs.
+// Conditional two-sided permutation test for exchangeable complete pairs.
+// Average ranks are half integers. Doubling the centered ranks makes the
+// observed and permuted dot products exact; the variance terms are constant.
+fn spearman_exact_tail(rx: &[f64], ry: &[f64]) -> f64 {
+    let n = rx.len();
+    debug_assert!(n <= 8 && n == ry.len());
+    let centered = |rank: f64| (2.0 * rank) as i64 - (n as i64 + 1);
+    let a: Vec<i64> = rx.iter().map(|&rank| centered(rank)).collect();
+    let mut b: Vec<i64> = ry.iter().map(|&rank| centered(rank)).collect();
+    let observed = a.iter().zip(&b).map(|(x, y)| x * y).sum::<i64>().abs();
+    // Equal ranks are intentionally permuted as labeled observations:
+    // each distinct arrangement has the same multiplicity under the null.
+    fn visit(a: &[i64], b: &mut [i64], i: usize, dot: i64, observed: i64) -> u64 {
+        if i == b.len() {
+            return u64::from(dot.abs() >= observed);
+        }
+        let mut count = 0;
+        for j in i..b.len() {
+            b.swap(i, j);
+            count += visit(a, b, i + 1, dot + a[i] * b[i], observed);
+            b.swap(i, j);
+        }
+        count
+    }
+    let extreme = visit(&a, &mut b, 0, 0, observed);
+    let total: u64 = (1..=n as u64).product();
+    extreme as f64 / total as f64
+}
+
+/// Computes Spearman rank correlation on finite pairs. For 3–8 complete pairs,
+/// the two-sided p-value is exact under exchangeability (including ties); larger
+/// samples use the existing normal/t-like asymptotic approximation.
 /// Inputs must have equal lengths; incomplete finite pairs are removed together.
 pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult> {
     if x.len() != y.len() {
@@ -574,7 +605,9 @@ pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult>
     let t_stat = rho * ((n as f64 - 2.0) / denom).sqrt();
     // Use asymptotic chi2 on z^2 * (n-3) / Fisher z when n >= 10, t-ish fallback otherwise
     let z = 0.5 * ((1.0 + rho) / (1.0 - rho).max(1e-12)).ln() * ((n as f64) - 3.0).max(1.0).sqrt();
-    let p_value = if (1.0 - rho.abs()) < 1e-12 {
+    let p_value = if n <= 8 {
+        spearman_exact_tail(&rx, &ry)
+    } else if (1.0 - rho.abs()) < 1e-12 {
         0.0
     } else if n >= 10 {
         normal_two_sided_p(z)
