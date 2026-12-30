@@ -530,16 +530,58 @@ pub fn fisher_exact_2x2(a: u64, b: u64, c: u64, d: u64) -> FisherExactResult {
     }
 }
 
+// Exact subset dynamic programming for medium-sized samples. Each state
+// counts labeled permutations of one chosen subset with a centered dot
+// product. Taking a completed subset map releases its memory; later masks
+// are strictly larger. n<=11 bounds both the state space and u64 counts.
+fn spearman_subset_counts(a: &[i64], b: &[i64], observed: i64) -> (u64, u64, u64) {
+    use std::collections::HashMap;
+    let n = a.len();
+    debug_assert!(n <= 11 && n == b.len());
+    let full = (1usize << n) - 1;
+    let mut maps: Vec<HashMap<i64, u64>> = (0..=full).map(|_| HashMap::new()).collect();
+    maps[0].insert(0, 1);
+    let mut transitions = 0;
+    for mask in 0..full {
+        let position = mask.count_ones() as usize;
+        let partial = std::mem::take(&mut maps[mask]);
+        for (score, count) in partial {
+            for (j, &rank) in b.iter().enumerate() {
+                let bit = 1usize << j;
+                if mask & bit == 0 {
+                    let next_score = score + a[position] * rank;
+                    *maps[mask | bit].entry(next_score).or_default() += count;
+                    transitions += 1;
+                }
+            }
+        }
+    }
+    let mut total = 0;
+    let mut extreme = 0;
+    for (&score, &count) in &maps[full] {
+        total += count;
+        if score.abs() >= observed {
+            extreme += count;
+        }
+    }
+    (extreme, total, transitions)
+}
+
 // Conditional two-sided permutation test for exchangeable complete pairs.
 // Average ranks are half integers. Doubling the centered ranks makes the
 // observed and permuted dot products exact; the variance terms are constant.
 fn spearman_exact_tail(rx: &[f64], ry: &[f64]) -> f64 {
     let n = rx.len();
-    debug_assert!(n <= 8 && n == ry.len());
+    debug_assert!(n <= 11 && n == ry.len());
     let centered = |rank: f64| (2.0 * rank) as i64 - (n as i64 + 1);
     let a: Vec<i64> = rx.iter().map(|&rank| centered(rank)).collect();
     let mut b: Vec<i64> = ry.iter().map(|&rank| centered(rank)).collect();
     let observed = a.iter().zip(&b).map(|(x, y)| x * y).sum::<i64>().abs();
+    if n > 8 {
+        let (extreme, total, _) = spearman_subset_counts(&a, &b, observed);
+        debug_assert_eq!(total, (1..=n as u64).product::<u64>());
+        return extreme as f64 / total as f64;
+    }
     // Equal ranks are intentionally permuted as labeled observations:
     // each distinct arrangement has the same multiplicity under the null.
     fn visit(a: &[i64], b: &mut [i64], i: usize, dot: i64, observed: i64) -> u64 {
@@ -559,7 +601,7 @@ fn spearman_exact_tail(rx: &[f64], ry: &[f64]) -> f64 {
     extreme as f64 / total as f64
 }
 
-/// Computes Spearman rank correlation on finite pairs. For 3–8 complete pairs,
+/// Computes Spearman rank correlation on finite pairs. For 3–11 complete pairs,
 /// the two-sided p-value is exact under exchangeability (including ties); larger
 /// samples use the existing normal/t-like asymptotic approximation.
 /// Inputs must have equal lengths; incomplete finite pairs are removed together.
@@ -605,7 +647,7 @@ pub fn spearman_rank_correlation(x: &[f64], y: &[f64]) -> Option<SpearmanResult>
     let t_stat = rho * ((n as f64 - 2.0) / denom).sqrt();
     // Use asymptotic chi2 on z^2 * (n-3) / Fisher z when n >= 10, t-ish fallback otherwise
     let z = 0.5 * ((1.0 + rho) / (1.0 - rho).max(1e-12)).ln() * ((n as f64) - 3.0).max(1.0).sqrt();
-    let p_value = if n <= 8 {
+    let p_value = if n <= 11 {
         spearman_exact_tail(&rx, &ry)
     } else if (1.0 - rho.abs()) < 1e-12 {
         0.0
@@ -1424,6 +1466,17 @@ mod spearman_exact_permutation_tests {
                 assert!((p - extreme as f64 / total as f64).abs() < 1e-14, "tied sample: {p}");
             }
         }
+    }
+
+
+    #[test]
+    fn spearman_subset_work_reuses_partial_rank_sums() {
+        let a: Vec<i64> = (0..11).map(|v| 2 * v - 10).collect();
+        let observed: i64 = a.iter().map(|x| x*x).sum();
+        let (extreme,total,transitions) = spearman_subset_counts(&a,&a,observed);
+        assert_eq!((extreme,total), (2,39916800));
+        assert_eq!(transitions, 484549);
+        assert!(transitions < total / 50);
     }
 
     #[test]
