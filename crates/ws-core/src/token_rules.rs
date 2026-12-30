@@ -159,3 +159,34 @@ pub fn expand_historical_variants(canonical: &str) -> BTreeSet<String> {
     }
     out
 }
+
+
+#[cfg(test)]
+mod archaic_verb_tests {
+    use super::*;
+
+    #[test]
+    fn declared_verb_forms_normalize_and_round_trip_through_variant_expansion() {
+        let pairs = [
+            ("hath", "has"), ("doth", "does"), ("saith", "says"),
+            ("maketh", "makes"), ("taketh", "takes"), ("giveth", "gives"),
+            ("liveth", "lives"), ("loveth", "loves"), ("speaketh", "speaks"),
+            ("knoweth", "knows"), ("cometh", "comes"), ("goeth", "goes"),
+            ("seeth", "sees"),
+        ];
+        for (old, modern) in pairs {
+            let raw = format!(" {old} ");
+            let result = modernize_archaic_orthography(&raw);
+            assert_eq!(result.raw, raw);
+            assert_eq!(result.modernized, modern, "{old}");
+            assert_eq!(result.applied_rules, vec![ArchaicRule::EarlyModernVerbEth]);
+            assert!(expand_historical_variants(modern).contains(old), "{modern}");
+            assert_eq!(modernize_archaic_orthography(modern).modernized, modern);
+        }
+        for unchanged in ["teeth", "twelfth", "abeth", "unknowneth"] {
+            let result = modernize_archaic_orthography(unchanged);
+            assert_eq!(result.modernized, unchanged);
+            assert!(result.applied_rules.is_empty());
+        }
+    }
+}
