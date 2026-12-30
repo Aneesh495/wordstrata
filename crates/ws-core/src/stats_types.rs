@@ -100,16 +100,29 @@ impl OnlineMoments {
     }
 }
 
-/// Computes linear-interpolated empirical quantile `q` in `[0.0, 1.0]` without mutating caller slice.
+/// Computes linear-interpolated empirical quantile in `[0.0, 1.0]` without mutating caller slice.
 pub fn empirical_quantile(values: &[f64], q: f64) -> Option<f64> {
     if q.is_nan() {
         return None;
     }
+    empirical_quantiles(values, [q])[0]
+}
+
+/// Reuse one stable finite-value sort for multiple quantiles of the same
+/// population. Interpolation and nonfinite handling match the scalar path.
+pub fn empirical_quantiles<const N: usize>(
+    values: &[f64],
+    quantiles: [f64; N],
+) -> [Option<f64>; N] {
     let mut clean: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
-    if clean.is_empty() {
+    clean.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    quantiles.map(|q| quantile_sorted(&clean, q))
+}
+
+fn quantile_sorted(clean: &[f64], q: f64) -> Option<f64> {
+    if q.is_nan() || clean.is_empty() {
         return None;
     }
-    clean.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let qc = q.clamp(0.0, 1.0);
     if clean.len() == 1 {
         return Some(clean[0]);
@@ -313,5 +326,71 @@ mod initial_moment_boundary_tests {
             assert_eq!(stats.min(), Some(value));
             assert_eq!(stats.max(), Some(value));
         }
+    }
+}
+
+#[cfg(test)]
+mod shared_quantile_sort_tests {
+    use super::empirical_quantiles;
+
+    fn literal_quantile(values: &[f64], q: f64) -> Option<f64> {
+        if q.is_nan() {
+            return None;
+        }
+        let mut clean: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+        if clean.is_empty() {
+            return None;
+        }
+        clean.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let qc = q.clamp(0.0, 1.0);
+        if clean.len() == 1 {
+            return Some(clean[0]);
+        }
+        let pos = qc * ((clean.len() - 1) as f64);
+        let lo = pos.floor() as usize;
+        let hi = pos.ceil() as usize;
+        if lo == hi {
+            Some(clean[lo])
+        } else {
+            let frac = pos - (lo as f64);
+            let a = clean[lo];
+            let b = clean[hi];
+            if a == b {
+                return Some(a);
+            }
+            if frac == 0.5 {
+                let sum = a + b;
+                return Some(if sum.is_finite() {
+                    sum / 2.0
+                } else {
+                    a / 2.0 + b / 2.0
+                });
+            }
+            let delta = b - a;
+            Some(if delta.is_finite() {
+                delta.mul_add(frac, a)
+            } else {
+                a * (1.0 - frac) + b * frac
+            })
+        }
+    }
+
+
+    #[test]
+    fn shared_quantile_sort_matches_literal_scalar_for_every_fixture() {
+        let palette = [f64::NAN, f64::NEG_INFINITY, -f64::MAX, -0.0, 0.0, 5.0, f64::MAX];
+        let qs = [f64::NAN, f64::NEG_INFINITY, 0.0, 0.25, 0.5, 0.75, 1.0, f64::INFINITY];
+        let mut checked = 0usize;
+        for code in 0..7usize.pow(4) {
+            let values = std::array::from_fn::<_, 4, _>(|i| palette[(code / 7usize.pow(i as u32)) % 7]);
+            let actual = empirical_quantiles(&values, qs);
+            for (i, quantile) in qs.iter().enumerate() {
+                let expected = literal_quantile(&values, *quantile);
+                assert_eq!(actual[i].map(f64::to_bits), expected.map(f64::to_bits));
+                checked += 1;
+            }
+        }
+        assert_eq!(empirical_quantiles(&[], qs), [None; 8]);
+        println!("shared quantile sort: {checked} exact scalar bit comparisons");
     }
 }
